@@ -9,6 +9,14 @@ from django.db.models import (
 )
 from django.db.models.functions import Coalesce
 
+# Metres per degree used to turn a distance in metres into a search radius in
+# degrees for the index-friendly dwithin prefilter. One degree of longitude is
+# about 66.4 km at Dublin's latitude (53.35°N) and shrinks further north; a
+# degree of latitude is about 111 km. Using a smaller figure than either makes
+# the radius in degrees too big, so the prefilter over-includes and never misses.
+# 65 km is safe as far north as about 54.2°N. The exact metre check then removes the extras.
+METRES_PER_DEGREE = 65_000
+
 # Geometry fields use spatial_index=False and declare a named GiST index in Meta
 # instead, so the index names are predictable and visible in the model.
 
@@ -34,18 +42,23 @@ class BikeStationQuerySet(models.QuerySet):
 
 
 class HazardReportQuerySet(models.QuerySet):
-    # Hazards within a distance of a point, closest first
+    # Hazards within a distance of a point, closest first.
+    # dwithin (in degrees) uses the spatial index to find candidates, then
+    # distance_lte keeps only those truly within the distance in metres.
     def within_distance(self, point, metres):
         return (
-            self.filter(location__distance_lte=(point, D(m=metres)))
+            self.filter(location__dwithin=(point, metres / METRES_PER_DEGREE))
+            .filter(location__distance_lte=(point, D(m=metres)))
             .annotate(distance=Distance("location", point))
             .order_by("distance")
         )
 
-    # Hazards within a distance of any cycle lane
+    # Hazards within a distance of any cycle lane.
+    # Same idea: dwithin finds nearby lanes with the index, distance_lte checks the metres.
     def near_lanes(self, metres):
         lanes_nearby = CycleLane.objects.filter(
-            geometry__distance_lte=(OuterRef("location"), D(m=metres))
+            geometry__dwithin=(OuterRef("location"), metres / METRES_PER_DEGREE),
+            geometry__distance_lte=(OuterRef("location"), D(m=metres)),
         )
         return self.filter(Exists(lanes_nearby))
 
