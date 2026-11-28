@@ -2,7 +2,9 @@
 from django.conf import settings
 from django.contrib.gis.db import models
 from django.contrib.postgres.indexes import GistIndex
-from django.contrib.gis.db.models.functions import Distance, GeometryDistance, Intersection, Length
+from django.contrib.gis.db.models.functions import (
+    Distance, GeometryDistance, Intersection, Length, Transform,
+)
 from django.contrib.gis.measure import D
 from django.db.models import (
     CheckConstraint, Exists, ExpressionWrapper, F, FloatField, Func, IntegerField, OuterRef, Subquery,
@@ -16,6 +18,17 @@ from django.db.models.functions import Coalesce
 # the radius in degrees too big, so the prefilter over-includes and never misses.
 # 65 km is safe as far north as about 54.2°N. The exact metre check then removes the extras.
 METRES_PER_DEGREE = 65_000
+
+# Irish Transverse Mercator (EPSG:2157). Its units are metres and it is accurate
+# across Ireland, so buffers are made in it and then turned back into WGS84 (4326).
+ITM_SRID = 2157
+
+
+# PostGIS ST_Buffer. Django only has a Python (GEOS) buffer, not a database one.
+# The distance is in the units of the input geometry, so give it ITM geometry for metres.
+class Buffer(Func):
+    function = "ST_Buffer"
+    output_field = models.GeometryField(srid=ITM_SRID)
 
 # Geometry fields use spatial_index=False and declare a named GiST index in Meta
 # instead, so the index names are predictable and visible in the model.
@@ -61,6 +74,23 @@ class HazardReportQuerySet(models.QuerySet):
             geometry__distance_lte=(OuterRef("location"), D(m=metres)),
         )
         return self.filter(Exists(lanes_nearby))
+
+    # Adds "zone": a circle of the given radius in metres around each hazard.
+    # The point is moved into ITM so the buffer is in metres, then back to 4326 for the map.
+    def with_danger_zone(self, metres):
+        return self.annotate(zone=Transform(Buffer(Transform("location", ITM_SRID), metres), 4326))
+
+
+class CycleLaneQuerySet(models.QuerySet):
+    # Lanes that pass through at least one hazard's danger zone.
+    # dwithin (in degrees) uses the hazard index to find candidates, then the
+    # lane must intersect the buffered zone itself.
+    def at_risk(self, metres):
+        zones_touching = HazardReport.objects.with_danger_zone(metres).filter(
+            location__dwithin=(OuterRef("geometry"), metres / METRES_PER_DEGREE),
+            zone__intersects=OuterRef("geometry"),
+        )
+        return self.filter(Exists(zones_touching))
 
 
 class AreaQuerySet(models.QuerySet):
@@ -164,6 +194,8 @@ class CycleLane(models.Model):
     )
     source = models.CharField(max_length=100, blank=True)
     geometry = models.LineStringField(srid=4326, spatial_index=False)
+
+    objects = CycleLaneQuerySet.as_manager()
 
     class Meta:
         indexes = [GistIndex(fields=["geometry"], name="lane_geometry_gist")]

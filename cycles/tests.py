@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import tempfile
 from io import StringIO
@@ -6,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
+from django.contrib.gis.geos import GEOSGeometry, LineString, MultiPolygon, Point, Polygon
 from django.core.management import CommandError, call_command
 from rest_framework import status
 from rest_framework.test import APITestCase
@@ -147,6 +148,47 @@ class HazardReportAPITests(APITestCase):
             "geometry": {"type": "Point", "coordinates": [LNG, LAT]},
             "properties": {"hazard_type": "dangerous_junction", "description": "Blind corner"},
         }
+
+
+# Danger zones around hazards and the cycle lanes that pass through them
+class DangerZoneAPITests(APITestCase):
+    # One north-south lane, and two hazards about 33 m and 330 m east of it
+    @classmethod
+    def setUpTestData(cls):
+        cls.lane = CycleLane.objects.create(name="Test lane", geometry=LineString(
+            (LNG, LAT - 0.01), (LNG, LAT + 0.01), srid=4326))
+        HazardReport.objects.create(hazard_type="pothole", location=Point(LNG + 0.0005, LAT, srid=4326))
+        HazardReport.objects.create(hazard_type="obstruction", location=Point(LNG + 0.005, LAT, srid=4326))
+
+    # Each hazard comes back as a polygon about 25 m in radius (checked by its area in ITM)
+    def test_danger_zones_are_polygons_in_metres(self):
+        response = self.client.get("/api/hazards/danger_zones/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["type"], "FeatureCollection")
+        self.assertEqual(len(response.data["features"]), 2)
+
+        geometry = response.data["features"][0]["geometry"]
+        self.assertEqual(geometry["type"], "Polygon")
+        zone = GEOSGeometry(json.dumps(geometry), srid=4326)
+        zone.transform(2157)
+        self.assertAlmostEqual(zone.area, math.pi * 25 ** 2, delta=math.pi * 25 ** 2 * 0.02)
+
+    # The 33 m hazard's zone reaches the lane at 50 m but not at 25 m
+    def test_at_risk_lanes_depend_on_buffer(self):
+        response = self.client.get("/api/lanes/at_risk/")
+        self.assertEqual(response.data["features"], [])
+
+        response = self.client.get("/api/lanes/at_risk/", {"buffer": 50})
+        ids = [f["id"] for f in response.data["features"]]
+        self.assertEqual(ids, [self.lane.id])
+
+    # Buffers of 0, over 200 or not a number give a 400 error with a message
+    def test_buffer_must_be_in_range(self):
+        for url in ("/api/hazards/danger_zones/", "/api/lanes/at_risk/"):
+            for value in (0, 201, "wide"):
+                response = self.client.get(url, {"buffer": value})
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("error", response.data)
 
 
 # Hazard counts per area
