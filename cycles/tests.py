@@ -22,11 +22,11 @@ class BikeStationAPITests(APITestCase):
     # Three stations about 70 m, 700 m and 3.5 km east of the test location (one has no bikes)
     @classmethod
     def setUpTestData(cls):
-        BikeStation.objects.create(station_id="1", name="Close empty", available_bikes=0,
+        BikeStation.objects.create(station_id="1", name="Close empty", capacity=10, available_bikes=0,
                                    location=Point(LNG + 0.001, LAT, srid=4326))
-        BikeStation.objects.create(station_id="2", name="Medium", available_bikes=4,
+        BikeStation.objects.create(station_id="2", name="Medium", capacity=10, available_bikes=4,
                                    location=Point(LNG + 0.01, LAT, srid=4326))
-        BikeStation.objects.create(station_id="3", name="Far", available_bikes=9,
+        BikeStation.objects.create(station_id="3", name="Far", capacity=10, available_bikes=9,
                                    location=Point(LNG + 0.05, LAT, srid=4326))
 
     # The list comes back as GeoJSON with all stations

@@ -1,12 +1,16 @@
 
 from django.conf import settings
 from django.contrib.gis.db import models
+from django.contrib.postgres.indexes import GistIndex
 from django.contrib.gis.db.models.functions import Distance, GeometryDistance, Intersection, Length
 from django.contrib.gis.measure import D
 from django.db.models import (
-    Exists, ExpressionWrapper, F, FloatField, Func, IntegerField, OuterRef, Subquery,
+    CheckConstraint, Exists, ExpressionWrapper, F, FloatField, Func, IntegerField, OuterRef, Subquery,
 )
 from django.db.models.functions import Coalesce
+
+# Geometry fields use spatial_index=False and declare a named GiST index in Meta
+# instead, so the index names are predictable and visible in the model.
 
 
 # Spatial queries for each model
@@ -79,12 +83,20 @@ class BikeStation(models.Model):
     available_bikes = models.PositiveIntegerField(default=0)
     available_stands = models.PositiveIntegerField(default=0)
     last_updated = models.DateTimeField(null=True, blank=True)
-    location = models.PointField(srid=4326)
+    location = models.PointField(srid=4326, spatial_index=False)
 
     objects = BikeStationQuerySet.as_manager()
 
     class Meta:
         ordering = ["name"]
+        indexes = [GistIndex(fields=["location"], name="station_location_gist")]
+        constraints = [
+            # A station can't have more bikes than docks
+            CheckConstraint(
+                condition=models.Q(available_bikes__lte=F("capacity")),
+                name="station_bikes_lte_capacity",
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -98,7 +110,7 @@ class HazardReport(models.Model):
         OBSTRUCTION = "obstruction", "Obstruction"
         OTHER = "other", "Other"
 
-    hazard_type = models.CharField(max_length=30, choices=HazardType.choices)
+    hazard_type = models.CharField(max_length=30, choices=HazardType.choices, db_index=True)
     description = models.TextField(blank=True)
     reported_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -109,12 +121,17 @@ class HazardReport(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
-    location = models.PointField(srid=4326)
+    location = models.PointField(srid=4326, spatial_index=False)
 
     objects = HazardReportQuerySet.as_manager()
 
     class Meta:
         ordering = ["-created_at"]
+        indexes = [
+            GistIndex(fields=["location"], name="hazard_location_gist"),
+            # Newest-first listing matches the default ordering
+            models.Index(fields=["-created_at"], name="hazard_created_at_desc"),
+        ]
 
     def __str__(self):
         return f"{self.get_hazard_type_display()} ({self.created_at:%Y-%m-%d})"
@@ -133,7 +150,10 @@ class CycleLane(models.Model):
         max_length=20, choices=LaneType.choices, default=LaneType.OTHER
     )
     source = models.CharField(max_length=100, blank=True)
-    geometry = models.LineStringField(srid=4326)
+    geometry = models.LineStringField(srid=4326, spatial_index=False)
+
+    class Meta:
+        indexes = [GistIndex(fields=["geometry"], name="lane_geometry_gist")]
 
     def __str__(self):
         return self.name or f"Cycle lane {self.pk}"
@@ -142,12 +162,34 @@ class CycleLane(models.Model):
 class Area(models.Model):
     name = models.CharField(max_length=200)
     code = models.CharField(max_length=50, blank=True)
-    geometry = models.MultiPolygonField(srid=4326)
+    geometry = models.MultiPolygonField(srid=4326, spatial_index=False)
 
     objects = AreaQuerySet.as_manager()
 
     class Meta:
         ordering = ["name"]
+        indexes = [GistIndex(fields=["geometry"], name="area_geometry_gist")]
+
+    def __str__(self):
+        return self.name
+
+
+# A route a user has saved, with its safety score and length
+class SavedRoute(models.Model):
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="saved_routes",
+    )
+    name = models.CharField(max_length=200)
+    geometry = models.LineStringField(srid=4326, spatial_index=False)
+    safety_score = models.FloatField(null=True, blank=True)
+    distance_m = models.FloatField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [GistIndex(fields=["geometry"], name="savedroute_geometry_gist")]
 
     def __str__(self):
         return self.name
