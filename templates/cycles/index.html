@@ -92,6 +92,26 @@
                     </div>
                 </div>
 
+                <!-- Danger zones: red circles around hazards and the lanes that pass through them.
+                     The tick box and the "Danger zones" entry in the layer control stay in step. -->
+                <div class="filter-section">
+                    <h6>🚧 Danger Zones</h6>
+                    <p class="small text-muted mb-2">Red circles around each hazard. Cycle lanes that pass through one are highlighted.</p>
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="danger-zones-toggle">
+                        <label class="form-check-label small" for="danger-zones-toggle">Show danger zones</label>
+                    </div>
+                    <div class="input-group input-group-sm">
+                        <label class="input-group-text" for="danger-zone-buffer">Radius</label>
+                        <select id="danger-zone-buffer" class="form-select">
+                            <option value="10">10 m</option>
+                            <option value="25" selected>25 m</option>
+                            <option value="50">50 m</option>
+                        </select>
+                    </div>
+                    <p id="danger-zones-status" class="small text-muted mt-2 mb-0" role="status" aria-live="polite"></p>
+                </div>
+
                 <!-- Reference info and downloads go last, below the actions -->
                 <div class="filter-section">
                     <h6>📊 Data Overview</h6>
