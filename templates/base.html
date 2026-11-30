@@ -37,6 +37,8 @@
                 <div class="navbar-nav ms-auto align-items-lg-center">
                     <a class="nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}" href="{% url 'index' %}">Map</a>
                     <a class="nav-link" href="/api/">API</a>
+                    {# Shown by pwa.js only when the browser offers to install the app #}
+                    <button type="button" id="install-app" class="btn btn-warning btn-sm ms-lg-3 my-1 my-lg-0 d-none">Install app</button>
                     {% if user.is_authenticated %}
                         {# Admin link for staff only #}
                         {% if user.is_staff %}
@@ -56,6 +58,11 @@
             </div>
         </div>
     </nav>
+
+    <!-- Shown by pwa.js while there's no internet connection -->
+    <div id="offline-banner" class="offline-banner d-none" role="status" aria-live="polite">
+        You're offline. Showing saved data; reporting hazards needs a connection.
+    </div>
 
     <!-- Main Content -->
     <main class="main-content" id="main-content" tabindex="-1">
@@ -87,6 +94,9 @@
         // collectstatic adds a hash to that name, so tell Leaflet where the images are instead.
         L.Icon.Default.imagePath = "{% get_static_prefix %}vendor/leaflet-1.9.4/images/";
     </script>
+
+    <!-- Service worker, install button and offline banner -->
+    <script src="{% static 'js/pwa.js' %}"></script>
 
     {% block scripts %}{% endblock %}
 </body>
