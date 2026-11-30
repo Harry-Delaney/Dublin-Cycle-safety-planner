@@ -25,6 +25,7 @@ Built with Django (GeoDjango), PostgreSQL/PostGIS and Leaflet, running in Docker
 - Areas coloured by hazard count; hovering shows hazards and km of cycle lane
 - **Nearest bikes** and **Hazards nearby** searches from a map click or your location
 - Filters: hazard type, hazards near cycle lanes, lane type, stations with bikes
+- **Danger zones** layer: a 10, 25 or 50 m circle around each hazard, with the cycle lanes that pass through one highlighted
 - Report, edit and delete hazards (only the reporter can edit their own)
 - GeoJSON export, login with a demo account, keyboard and screen-reader support, phone layout
 
@@ -94,7 +95,7 @@ Migrations and static files run automatically when the web container starts. Ope
 ```bash
 docker compose ps                                      # container status
 docker compose logs web --tail 30                      # Django / Gunicorn logs
-docker compose exec web python manage.py test cycles   # run the 26 tests
+docker compose exec web python manage.py test cycles   # run the 32 tests
 docker compose down                                    # stop (data is kept in volumes)
 ```
 After changing code, run `docker compose up -d --build` again, as the production setup doesn't
@@ -134,15 +135,28 @@ the same setup would need the domain in `DJANGO_ALLOWED_HOSTS`, an HTTPS certifi
 | Query | Used for | PostGIS | Endpoint |
 |-------|----------|---------|----------|
 | Nearest neighbour | Nearest bikes | KNN `<->`, re-sorted by `ST_DistanceSphere` | `/api/stations/nearest/` |
-| Within radius | Hazards nearby | `ST_DistanceSphere` | `/api/hazards/nearby/` |
-| Distance to lines | Hazards near lanes | `ST_DistanceSphere` in a subquery | `/api/hazards/near_lanes/` |
+| Within radius | Hazards nearby | `ST_DWithin` prefilter, then `ST_DistanceSphere` | `/api/hazards/nearby/` |
+| Distance to lines | Hazards near lanes | `ST_DWithin` prefilter, then `ST_DistanceSphere`, in `EXISTS` | `/api/hazards/near_lanes/` |
+| Buffer | Danger zones | `ST_Transform` to ITM (2157), `ST_Buffer`, back to 4326 | `/api/hazards/danger_zones/` |
+| Buffer + intersection | At-risk lanes | `ST_DWithin` prefilter, then `ST_Intersects` with each zone, in `EXISTS` | `/api/lanes/at_risk/` |
 | Containment | Hazards per area | `ST_Within` | `/api/areas/hazard_counts/` |
 | Intersection + length | Km of lane per area | `ST_Intersection`, `ST_Length` | `/api/areas/lane_lengths/` |
 | Bounding box | Loading data in an area | `&&` | `?in_bbox=` |
 
 The KNN operator measures in degrees, which put stations in the wrong order in Dublin, so the
-closest candidates are re-sorted by real distance in metres. The same queries as SQL are in
-[`docs/demo_queries.sql`](docs/demo_queries.sql).
+closest candidates are re-sorted by real distance in metres.
+
+A distance in metres can't use the spatial index directly, so the radius, near-lane and at-risk
+searches first run `ST_DWithin` with a slightly too-large radius in degrees (metres ÷ 65,000).
+The index finds the few rows inside that box, and only those get the exact metre check.
+
+Django has no database `ST_Buffer`, so `cycles/models.py` adds a small `Buffer` function
+(a custom `Func`). Buffers are made in Irish Transverse Mercator (EPSG:2157), where units are
+metres, so a 25 m zone is a real 25 m circle, then turned back to 4326 for the map.
+
+The same queries as SQL are in [`docs/demo_queries.sql`](docs/demo_queries.sql), and their
+`EXPLAIN ANALYZE` plans, showing where the indexes are used, are in
+[`docs/query_plans.md`](docs/query_plans.md).
 
 ## API
 
@@ -155,6 +169,8 @@ reporter can edit or delete.
 | GET | `/stations/nearest/?lat=&lng=&limit=` | `limit` default 5, max 50 |
 | GET | `/hazards/nearby/?lat=&lng=&distance=` | metres, default 500, max 5000 |
 | GET | `/hazards/near_lanes/?distance=` | metres, default 50, max 1000 |
+| GET | `/hazards/danger_zones/?buffer=` | each hazard as a circle polygon; metres, default 25, max 200 |
+| GET | `/lanes/at_risk/?buffer=` | lanes crossing any danger zone; metres, default 25, max 200 |
 | GET | `/areas/hazard_counts/`, `/areas/lane_lengths/` | adds `hazard_count`, `lane_length_km` |
 | POST | `/hazards/` | login required |
 | PATCH / DELETE | `/hazards/{id}/` | reporter only |
@@ -178,14 +194,16 @@ Filters: `has_bikes`, `min_bikes` (stations); `hazard_type`, `mine`, `reported_a
 
 ## Database schema
 
-All geometries use SRID 4326 with GiST spatial indexes (`cycles/migrations/0001_initial.py`).
+All geometries use SRID 4326 with named GiST spatial indexes (`station_location_gist` etc.), set up
+in `cycles/migrations/0002_explicit_indexes_and_saved_routes.py`.
 
 | Table | Geometry | Main fields |
 |-------|----------|-------------|
-| `BikeStation` | Point | station_id, name, capacity, available_bikes, available_stands |
+| `BikeStation` | Point | station_id, name, capacity, available_bikes, available_stands (bikes can't exceed capacity) |
 | `HazardReport` | Point | hazard_type, description, reported_by (→ User), created_at, updated_at |
 | `CycleLane` | LineString | name, lane_type, source |
 | `Area` | MultiPolygon | name, code |
+| `SavedRoute` | LineString | owner (→ User), name, safety_score, distance_m, created_at |
 
 ## Data sources
 
