@@ -9,13 +9,17 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.contrib.gis.geos import GEOSGeometry, LineString, MultiPolygon, Point, Polygon
 from django.core.management import CommandError, call_command
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Area, BikeStation, CycleLane, HazardReport
+from .models import Area, BikeStation, CycleLane, HazardReport, SavedRoute
 
 # Test location used throughout: O'Connell Bridge, Dublin
 LNG, LAT = -6.2592, 53.3473
+
+# Metres in one degree of longitude at the test latitude (WGS84), used to place points a set distance east
+METRES_PER_DEGREE_LNG = 66_596
 
 
 # Bike station endpoints and the "nearest" search
@@ -148,6 +152,40 @@ class HazardReportAPITests(APITestCase):
             "geometry": {"type": "Point", "coordinates": [LNG, LAT]},
             "properties": {"hazard_type": "dangerous_junction", "description": "Blind corner"},
         }
+
+
+# Edges of the radius search, the station constraint and saved routes
+class SpatialEdgeCaseTests(APITestCase):
+    # Hazards at 490 m and 510 m east of the test location are either side of a 500 m radius.
+    # East is the direction where degrees are shortest, so it tests the dwithin prefilter hardest.
+    def test_radius_boundary(self):
+        inside = HazardReport.objects.create(hazard_type="pothole", location=Point(
+            LNG + 490 / METRES_PER_DEGREE_LNG, LAT, srid=4326))
+        HazardReport.objects.create(hazard_type="pothole", location=Point(
+            LNG + 510 / METRES_PER_DEGREE_LNG, LAT, srid=4326))
+
+        found = list(HazardReport.objects.within_distance(Point(LNG, LAT, srid=4326), 500))
+        self.assertEqual(found, [inside])
+        self.assertAlmostEqual(found[0].distance.m, 490, delta=2)
+
+    # The database refuses a station with more bikes than docks
+    def test_station_bikes_cannot_exceed_capacity(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BikeStation.objects.create(station_id="X", name="Overfull", capacity=10, available_bikes=11,
+                                       location=Point(LNG, LAT, srid=4326))
+        self.assertFalse(BikeStation.objects.filter(station_id="X").exists())
+
+    # A saved route keeps its line and owner
+    def test_saved_route_stores_linestring(self):
+        owner = get_user_model().objects.create_user("dave", password="pw")
+        line = LineString((LNG, LAT), (LNG + 0.01, LAT), (LNG + 0.01, LAT + 0.01), srid=4326)
+        SavedRoute.objects.create(owner=owner, name="Commute", geometry=line, distance_m=1777)
+
+        route = owner.saved_routes.get()
+        self.assertEqual(route.geometry.geom_type, "LineString")
+        self.assertEqual(route.geometry.srid, 4326)
+        self.assertEqual(route.geometry.num_points, 3)
+        self.assertTrue(route.geometry.equals_exact(line, tolerance=1e-9))
 
 
 # Danger zones around hazards and the cycle lanes that pass through them
