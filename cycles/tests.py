@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import tempfile
 from io import StringIO
@@ -6,15 +7,19 @@ from pathlib import Path
 from unittest import mock
 
 from django.contrib.auth import get_user_model
-from django.contrib.gis.geos import LineString, MultiPolygon, Point, Polygon
+from django.contrib.gis.geos import GEOSGeometry, LineString, MultiPolygon, Point, Polygon
 from django.core.management import CommandError, call_command
+from django.db import IntegrityError, transaction
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Area, BikeStation, CycleLane, HazardReport
+from .models import Area, BikeStation, CycleLane, HazardReport, SavedRoute
 
 # Test location used throughout: O'Connell Bridge, Dublin
 LNG, LAT = -6.2592, 53.3473
+
+# Metres in one degree of longitude at the test latitude (WGS84), used to place points a set distance east
+METRES_PER_DEGREE_LNG = 66_596
 
 
 # Bike station endpoints and the "nearest" search
@@ -22,11 +27,11 @@ class BikeStationAPITests(APITestCase):
     # Three stations about 70 m, 700 m and 3.5 km east of the test location (one has no bikes)
     @classmethod
     def setUpTestData(cls):
-        BikeStation.objects.create(station_id="1", name="Close empty", available_bikes=0,
+        BikeStation.objects.create(station_id="1", name="Close empty", capacity=10, available_bikes=0,
                                    location=Point(LNG + 0.001, LAT, srid=4326))
-        BikeStation.objects.create(station_id="2", name="Medium", available_bikes=4,
+        BikeStation.objects.create(station_id="2", name="Medium", capacity=10, available_bikes=4,
                                    location=Point(LNG + 0.01, LAT, srid=4326))
-        BikeStation.objects.create(station_id="3", name="Far", available_bikes=9,
+        BikeStation.objects.create(station_id="3", name="Far", capacity=10, available_bikes=9,
                                    location=Point(LNG + 0.05, LAT, srid=4326))
 
     # The list comes back as GeoJSON with all stations
@@ -147,6 +152,81 @@ class HazardReportAPITests(APITestCase):
             "geometry": {"type": "Point", "coordinates": [LNG, LAT]},
             "properties": {"hazard_type": "dangerous_junction", "description": "Blind corner"},
         }
+
+
+# Edges of the radius search, the station constraint and saved routes
+class SpatialEdgeCaseTests(APITestCase):
+    # Hazards at 490 m and 510 m east of the test location are either side of a 500 m radius.
+    # East is the direction where degrees are shortest, so it tests the dwithin prefilter hardest.
+    def test_radius_boundary(self):
+        inside = HazardReport.objects.create(hazard_type="pothole", location=Point(
+            LNG + 490 / METRES_PER_DEGREE_LNG, LAT, srid=4326))
+        HazardReport.objects.create(hazard_type="pothole", location=Point(
+            LNG + 510 / METRES_PER_DEGREE_LNG, LAT, srid=4326))
+
+        found = list(HazardReport.objects.within_distance(Point(LNG, LAT, srid=4326), 500))
+        self.assertEqual(found, [inside])
+        self.assertAlmostEqual(found[0].distance.m, 490, delta=2)
+
+    # The database refuses a station with more bikes than docks
+    def test_station_bikes_cannot_exceed_capacity(self):
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            BikeStation.objects.create(station_id="X", name="Overfull", capacity=10, available_bikes=11,
+                                       location=Point(LNG, LAT, srid=4326))
+        self.assertFalse(BikeStation.objects.filter(station_id="X").exists())
+
+    # A saved route keeps its line and owner
+    def test_saved_route_stores_linestring(self):
+        owner = get_user_model().objects.create_user("dave", password="pw")
+        line = LineString((LNG, LAT), (LNG + 0.01, LAT), (LNG + 0.01, LAT + 0.01), srid=4326)
+        SavedRoute.objects.create(owner=owner, name="Commute", geometry=line, distance_m=1777)
+
+        route = owner.saved_routes.get()
+        self.assertEqual(route.geometry.geom_type, "LineString")
+        self.assertEqual(route.geometry.srid, 4326)
+        self.assertEqual(route.geometry.num_points, 3)
+        self.assertTrue(route.geometry.equals_exact(line, tolerance=1e-9))
+
+
+# Danger zones around hazards and the cycle lanes that pass through them
+class DangerZoneAPITests(APITestCase):
+    # One north-south lane, and two hazards about 33 m and 330 m east of it
+    @classmethod
+    def setUpTestData(cls):
+        cls.lane = CycleLane.objects.create(name="Test lane", geometry=LineString(
+            (LNG, LAT - 0.01), (LNG, LAT + 0.01), srid=4326))
+        HazardReport.objects.create(hazard_type="pothole", location=Point(LNG + 0.0005, LAT, srid=4326))
+        HazardReport.objects.create(hazard_type="obstruction", location=Point(LNG + 0.005, LAT, srid=4326))
+
+    # Each hazard comes back as a polygon about 25 m in radius (checked by its area in ITM)
+    def test_danger_zones_are_polygons_in_metres(self):
+        response = self.client.get("/api/hazards/danger_zones/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["type"], "FeatureCollection")
+        self.assertEqual(len(response.data["features"]), 2)
+
+        geometry = response.data["features"][0]["geometry"]
+        self.assertEqual(geometry["type"], "Polygon")
+        zone = GEOSGeometry(json.dumps(geometry), srid=4326)
+        zone.transform(2157)
+        self.assertAlmostEqual(zone.area, math.pi * 25 ** 2, delta=math.pi * 25 ** 2 * 0.02)
+
+    # The 33 m hazard's zone reaches the lane at 50 m but not at 25 m
+    def test_at_risk_lanes_depend_on_buffer(self):
+        response = self.client.get("/api/lanes/at_risk/")
+        self.assertEqual(response.data["features"], [])
+
+        response = self.client.get("/api/lanes/at_risk/", {"buffer": 50})
+        ids = [f["id"] for f in response.data["features"]]
+        self.assertEqual(ids, [self.lane.id])
+
+    # Buffers of 0, over 200 or not a number give a 400 error with a message
+    def test_buffer_must_be_in_range(self):
+        for url in ("/api/hazards/danger_zones/", "/api/lanes/at_risk/"):
+            for value in (0, 201, "wide"):
+                response = self.client.get(url, {"buffer": value})
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("error", response.data)
 
 
 # Hazard counts per area

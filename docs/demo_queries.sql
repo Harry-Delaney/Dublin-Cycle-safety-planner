@@ -98,3 +98,111 @@ SELECT name
 FROM cycles_bikestation
 ORDER BY location <-> ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)
 LIMIT 5;
+
+
+-- ---------------------------------------------------------------------------
+-- Query plans for the app's own spatial queries (results saved in docs/query_plans.md)
+-- The degree values below are metres / 65,000 (METRES_PER_DEGREE in cycles/models.py),
+-- the same numbers Django sends.
+-- ---------------------------------------------------------------------------
+
+
+-- 11. Hazards within 50 m of a cycle lane, as near_lanes() sends it
+-- ST_DWithin in degrees lets the planner use lane_geometry_gist to find a few candidate
+-- lanes per hazard; ST_DistanceSphere then checks the real 50 m.
+-- Expected: an Index Scan using lane_geometry_gist inside the EXISTS
+EXPLAIN ANALYZE
+SELECT h.id
+FROM cycles_hazardreport h
+WHERE EXISTS (
+    SELECT 1 FROM cycles_cyclelane l
+    WHERE ST_DWithin(l.geometry, h.location, 50 / 65000.0)
+      AND ST_DistanceSphere(l.geometry, h.location) <= 50
+    LIMIT 1
+);
+
+
+-- 12. Hazards within 500 m of Portobello Bridge, as within_distance() sends it
+-- The hazard table is tiny (about 20 rows in one 8 kB page), so you might expect a Seq Scan:
+-- reading one page is cheaper than opening an index. PostgreSQL still picks the index here,
+-- because PostGIS gives ST_DWithin a cost of 5000 per call. Running it on every row looks
+-- more expensive (est. 464) than letting the index rule rows out first (est. 46).
+-- A query without ST_DWithin (e.g. query 4) has nothing the index can use, so it always seq-scans.
+-- Expected: Index Scan using hazard_location_gist, 3 rows
+EXPLAIN ANALYZE
+SELECT id, ST_DistanceSphere(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)) AS distance_m
+FROM cycles_hazardreport
+WHERE ST_DWithin(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326), 500 / 65000.0)
+  AND ST_DistanceSphere(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)) <= 500
+ORDER BY distance_m;
+
+
+-- 13. The same query with sequential scans switched off
+-- enable_seqscan = off doesn't forbid a Seq Scan, it just makes it look very expensive, so
+-- the planner uses an index if one fits. On a table this small it's the usual way to check
+-- that the index *can* be used. Only for testing: RESET afterwards.
+-- Expected: the same Index Scan as query 12 (the planner had already chosen it)
+SET enable_seqscan = off;
+
+EXPLAIN ANALYZE
+SELECT id, ST_DistanceSphere(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)) AS distance_m
+FROM cycles_hazardreport
+WHERE ST_DWithin(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326), 500 / 65000.0)
+  AND ST_DistanceSphere(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)) <= 500
+ORDER BY distance_m;
+
+RESET enable_seqscan;
+
+-- 13b. The other way round: index scans switched off, to see the Seq Scan the planner turned down
+-- Expected: Seq Scan with cost about 464, ten times the index plan's 46
+SET enable_indexscan = off;
+SET enable_bitmapscan = off;
+
+EXPLAIN ANALYZE
+SELECT id, ST_DistanceSphere(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)) AS distance_m
+FROM cycles_hazardreport
+WHERE ST_DWithin(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326), 500 / 65000.0)
+  AND ST_DistanceSphere(location, ST_SetSRID(ST_MakePoint(-6.2652, 53.3306), 4326)) <= 500
+ORDER BY distance_m;
+
+RESET enable_indexscan;
+RESET enable_bitmapscan;
+
+
+-- 14. Danger zones: a 25 m circle around each hazard, as with_danger_zone(25) sends it
+-- The point is moved into ITM (2157, metres), buffered by 25 m, then moved back to 4326.
+-- Expected zone_m2: 1951. A true circle is pi x 25 x 25 = 1963 m², but ST_Buffer draws a
+-- 32-sided polygon (8 segments per quarter), which is 0.6% smaller.
+SELECT id, hazard_type,
+       GeometryType(ST_Transform(ST_Buffer(ST_Transform(location, 2157), 25), 4326)) AS zone_type,
+       ROUND(ST_Area(ST_Buffer(ST_Transform(location, 2157), 25))::numeric) AS zone_m2
+FROM cycles_hazardreport
+ORDER BY created_at DESC
+LIMIT 5;
+
+EXPLAIN ANALYZE
+SELECT id, ST_Transform(ST_Buffer(ST_Transform(location, 2157), 25), 4326) AS zone
+FROM cycles_hazardreport
+ORDER BY created_at DESC;
+
+
+-- 15. At-risk lanes: lanes that pass through any hazard's 25 m zone, as at_risk(25) sends it
+-- ST_DWithin (25 m in degrees) uses hazard_location_gist to find nearby hazards; only those
+-- get buffered and tested with ST_Intersects.
+-- Expected: 2 rows, an Index Scan using hazard_location_gist inside the EXISTS
+SELECT l.id, l.name, l.lane_type
+FROM cycles_cyclelane l
+WHERE EXISTS (
+    SELECT 1 FROM cycles_hazardreport h
+    WHERE ST_DWithin(h.location, l.geometry, 25 / 65000.0)
+      AND ST_Intersects(ST_Transform(ST_Buffer(ST_Transform(h.location, 2157), 25), 4326), l.geometry)
+);
+
+EXPLAIN ANALYZE
+SELECT l.id
+FROM cycles_cyclelane l
+WHERE EXISTS (
+    SELECT 1 FROM cycles_hazardreport h
+    WHERE ST_DWithin(h.location, l.geometry, 25 / 65000.0)
+      AND ST_Intersects(ST_Transform(ST_Buffer(ST_Transform(h.location, 2157), 25), 4326), l.geometry)
+);

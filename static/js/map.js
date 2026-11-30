@@ -44,12 +44,16 @@ osmLayer.addTo(map);
 // Each layer can be switched on or off from the control in the top right.
 map.createPane('areasPane').style.zIndex = 350;
 map.createPane('lanesPane').style.zIndex = 380;
+// Danger zones sit under the lanes; the at-risk lane highlights sit on top of them
+map.createPane('dangerZonesPane').style.zIndex = 370;
+map.createPane('atRiskLanesPane').style.zIndex = 390;
 
 const layers = {
     areas: L.layerGroup().addTo(map),
     lanes: L.layerGroup().addTo(map),
     stations: L.layerGroup().addTo(map),
-    hazards: L.layerGroup().addTo(map)
+    hazards: L.layerGroup().addTo(map),
+    dangerZones: L.layerGroup()  // Off until switched on
 };
 
 L.control.layers(
@@ -61,7 +65,8 @@ L.control.layers(
         'Bike stations': layers.stations,
         'Hazard reports': layers.hazards,
         'Cycle lanes': layers.lanes,
-        'Hazards per area': layers.areas
+        'Hazards per area': layers.areas,
+        'Danger zones': layers.dangerZones
     }
 ).addTo(map);
 
@@ -144,7 +149,8 @@ function getCookie(name) {
 }
 
 // Loads GeoJSON from the API. Each filter becomes a URL option, e.g. ?hazard_type=pothole
-async function fetchFeatures(path, filters = {}) {
+// An AbortController signal can be passed to cancel the request.
+async function fetchFeatures(path, filters = {}, signal = undefined) {
     const params = new URLSearchParams();
     Object.entries(filters).forEach(([key, value]) => {
         if (Array.isArray(value)) {
@@ -154,7 +160,7 @@ async function fetchFeatures(path, filters = {}) {
         }
     });
 
-    const response = await fetch(`${path}?${params}`);
+    const response = await fetch(`${path}?${params}`, { signal });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
         throw new Error(data.error || `Request failed (${response.status})`);
@@ -389,6 +395,80 @@ function displayAreas(areas) {
     }).addTo(layers.areas);
 }
 
+// Danger zones: a red circle around each hazard, plus a red outline on every lane that
+// passes through one. Both come from the API for the chosen radius (10, 25 or 50 m).
+const DANGER_COLOR = '#c0392b';
+let dangerZonesRequest = null;
+
+async function loadDangerZones() {
+    const status = document.getElementById('danger-zones-status');
+    const buffer = document.getElementById('danger-zone-buffer').value;
+
+    // Cancel the last request if the radius is changed before it finishes
+    if (dangerZonesRequest) dangerZonesRequest.abort();
+    dangerZonesRequest = new AbortController();
+    const signal = dangerZonesRequest.signal;
+
+    status.textContent = 'Loading danger zones…';
+    try {
+        const [zones, lanes] = await Promise.all([
+            fetchFeatures('/api/hazards/danger_zones/', { buffer }, signal),
+            fetchFeatures('/api/lanes/at_risk/', { buffer }, signal)
+        ]);
+        displayDangerZones(zones, lanes);
+        status.textContent = `${zones.length} danger zone${zones.length === 1 ? '' : 's'} of ${buffer} m, ` +
+            `${lanes.length} lane${lanes.length === 1 ? '' : 's'} at risk.`;
+    } catch (error) {
+        if (error.name === 'AbortError') return;
+        status.textContent = `Could not load danger zones: ${error.message}`;
+    }
+}
+
+function displayDangerZones(zones, lanes) {
+    layers.dangerZones.clearLayers();
+
+    L.geoJSON(zones, {
+        pane: 'dangerZonesPane',
+        style: { color: DANGER_COLOR, weight: 1, fillColor: DANGER_COLOR, fillOpacity: 0.3 },
+        onEachFeature: (feature, layer) => layer.bindPopup(`
+            <div>
+                <h6>🚧 Danger zone</h6>
+                <p class="mb-0">${escapeHtml(feature.properties.hazard_type_display)}</p>
+            </div>
+        `)
+    }).addTo(layers.dangerZones);
+
+    L.geoJSON(lanes, {
+        pane: 'atRiskLanesPane',
+        style: { color: DANGER_COLOR, weight: 7, opacity: 0.9 },
+        onEachFeature: (feature, layer) => layer.bindPopup(`
+            <div>
+                <h6>${escapeHtml(feature.properties.name || 'Cycle lane')}</h6>
+                <p class="mb-0"><strong>At risk:</strong> passes through a danger zone</p>
+            </div>
+        `)
+    }).addTo(layers.dangerZones);
+}
+
+// The side panel tick box adds or removes the layer; the layer control does the same.
+// Either way, overlayadd/overlayremove keep the tick box in step and load the data.
+function toggleDangerZones(show) {
+    if (show && !map.hasLayer(layers.dangerZones)) map.addLayer(layers.dangerZones);
+    if (!show && map.hasLayer(layers.dangerZones)) map.removeLayer(layers.dangerZones);
+}
+
+map.on('overlayadd', e => {
+    if (e.layer !== layers.dangerZones) return;
+    document.getElementById('danger-zones-toggle').checked = true;
+    loadDangerZones();
+});
+
+map.on('overlayremove', e => {
+    if (e.layer !== layers.dangerZones) return;
+    document.getElementById('danger-zones-toggle').checked = false;
+    document.getElementById('danger-zones-status').textContent = 'Danger zones hidden.';
+});
+
 // Info box (top right) showing the hovered area's hazards and km of cycle lane
 const info = L.control();
 
@@ -437,6 +517,10 @@ legend.onAdd = function () {
         .forEach(([type, label]) => {
             html += `<i class="line" style="background:${LANE_COLORS[type]}"></i> ${label}<br>`;
         });
+
+    html += '<h4>Danger zones</h4>';
+    html += `<i style="background:${DANGER_COLOR};opacity:0.5"></i> Zone around a hazard<br>`;
+    html += `<i class="line" style="background:${DANGER_COLOR}"></i> Lane at risk<br>`;
 
     div.innerHTML = html;
     return div;
@@ -702,10 +786,11 @@ async function deleteHazard(id) {
     }
 }
 
-// Reloads the hazards and the area counts after a change
+// Reloads the hazards and the area counts after a change, and the danger zones if shown
 async function refreshHazards() {
     await Promise.all([loadHazards(getCurrentFilters().hazards), loadAreas()]);
     updateResultsSummary();
+    if (map.hasLayer(layers.dangerZones)) loadDangerZones();
 }
 
 // When the page has loaded: set up the form, colour the filter dots, connect the buttons
@@ -738,6 +823,12 @@ document.addEventListener('DOMContentLoaded', function() {
     Object.entries(clickHandlers).forEach(([id, handler]) => {
         const element = document.getElementById(id);
         if (element) element.addEventListener('click', handler);
+    });
+
+    // Danger zones: the tick box switches the layer, and a new radius reloads it if shown
+    document.getElementById('danger-zones-toggle').addEventListener('change', e => toggleDangerZones(e.target.checked));
+    document.getElementById('danger-zone-buffer').addEventListener('change', () => {
+        if (map.hasLayer(layers.dangerZones)) loadDangerZones();
     });
 
     // Esc cancels a map pick. Enter on the focused map picks its centre, so it works without a mouse.

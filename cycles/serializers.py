@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework_gis.fields import GeometryField
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
 from .models import Area, BikeStation, CycleLane, HazardReport
@@ -58,6 +59,16 @@ class HazardReportDistanceSerializer(HazardReportSerializer):
 
     def get_distance_m(self, obj):
         return round(obj.distance.m, 1)
+
+
+# A hazard's danger zone: the buffer polygon instead of the point (used by "danger_zones")
+class DangerZoneSerializer(HazardReportSerializer):
+
+    zone = GeometryField(read_only=True)
+
+    class Meta(HazardReportSerializer.Meta):
+        geo_field = "zone"
+        fields = HazardReportSerializer.Meta.fields + ["zone"]
 
 
 # Cycle lane

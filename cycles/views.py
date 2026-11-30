@@ -16,6 +16,7 @@ from .serializers import (
     BikeStationDistanceSerializer,
     BikeStationSerializer,
     CycleLaneSerializer,
+    DangerZoneSerializer,
     HazardReportDistanceSerializer,
     HazardReportSerializer,
 )
@@ -118,6 +119,17 @@ class HazardReportViewSet(viewsets.ModelViewSet):
         hazards = self.filter_queryset(self.get_queryset()).near_lanes(distance)
         return Response(self.get_serializer(hazards, many=True).data)
 
+    # /api/hazards/danger_zones/?buffer=25
+    # A circle (polygon) of the given radius in metres around each hazard
+    @action(detail=False, methods=["get"])
+    def danger_zones(self, request):
+        buffer, error = parse_number(request.query_params, "buffer", 25, 200)
+        if error:
+            return error
+
+        hazards = self.filter_queryset(self.get_queryset()).with_danger_zone(buffer)
+        return Response(DangerZoneSerializer(hazards, many=True).data)
+
 
 # Cycle lanes at /api/lanes/ (read only)
 class CycleLaneViewSet(viewsets.ReadOnlyModelViewSet):
@@ -128,6 +140,17 @@ class CycleLaneViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_class = CycleLaneFilter
     bbox_filter_field = "geometry"
     bbox_filter_include_overlapping = True  # Include lanes that are partly inside the box
+
+    # /api/lanes/at_risk/?buffer=25
+    # Lanes that pass through the danger zone of at least one hazard
+    @action(detail=False, methods=["get"])
+    def at_risk(self, request):
+        buffer, error = parse_number(request.query_params, "buffer", 25, 200)
+        if error:
+            return error
+
+        lanes = self.filter_queryset(self.get_queryset()).at_risk(buffer)
+        return Response(self.get_serializer(lanes, many=True).data)
 
 
 # Areas at /api/areas/ (read only)

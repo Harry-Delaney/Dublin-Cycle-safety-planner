@@ -5,3 +5,7 @@ db.sqlite3
 .venv/
 .DS_Store
 staticfiles/
+CLAUDE.md
+.claude/
+docs/NOTES.md
+lecture_notes/

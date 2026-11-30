@@ -1,6 +1,6 @@
 from django.contrib.gis import admin
 
-from .models import Area, BikeStation, CycleLane, HazardReport
+from .models import Area, BikeStation, CycleLane, HazardReport, SavedRoute
 
 # Centre the admin map widgets on Dublin
 DUBLIN_MAP = {"default_lon": -6.26, "default_lat": 53.35, "default_zoom": 12}
@@ -33,4 +33,12 @@ class CycleLaneAdmin(admin.GISModelAdmin):
 class AreaAdmin(admin.GISModelAdmin):
     list_display = ("name", "code")
     search_fields = ("name", "code")
+    gis_widget_kwargs = {"attrs": DUBLIN_MAP}
+
+
+@admin.register(SavedRoute)
+class SavedRouteAdmin(admin.GISModelAdmin):
+    list_display = ("name", "owner", "safety_score", "distance_m", "created_at")
+    search_fields = ("name",)
+    readonly_fields = ("created_at",)
     gis_widget_kwargs = {"attrs": DUBLIN_MAP}
