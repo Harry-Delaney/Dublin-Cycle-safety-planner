@@ -145,12 +145,14 @@ for a few seconds at most.
 Ubuntu's certbot package has its own timer, which would try to renew without these hooks and fail.
 Turn it off and use a cron job instead:
 
+The hooks use full file paths instead of `cd` first, because certbot checks that a hook's first word is a program in the `PATH` and rejects `cd`, which is built into the shell. Compose still reads `.env` from the first file's folder.
+
 ```bash
 sudo systemctl disable --now certbot.timer
 
 sudo tee /etc/cron.d/cyclesafe-certbot > /dev/null <<'CRON'
 # Twice a day; certbot only renews when the certificate has less than 30 days left
-17 3,15 * * * root certbot renew --quiet --pre-hook "cd /home/azureuser/Dublin-Cycle-safety-planner && docker compose -f docker-compose.yml -f docker-compose.prod.yml stop nginx" --post-hook "cd /home/azureuser/Dublin-Cycle-safety-planner && docker compose -f docker-compose.yml -f docker-compose.prod.yml start nginx"
+17 3,15 * * * root certbot renew --quiet --pre-hook "docker compose -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.yml -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.prod.yml stop nginx" --post-hook "docker compose -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.yml -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.prod.yml start nginx"
 CRON
 ```
 
@@ -158,14 +160,14 @@ Test it now. `--dry-run` uses Let's Encrypt's staging server and runs both hooks
 goes down for a few seconds:
 ```bash
 sudo certbot renew --dry-run \
-  --pre-hook "cd /home/azureuser/Dublin-Cycle-safety-planner && docker compose -f docker-compose.yml -f docker-compose.prod.yml stop nginx" \
-  --post-hook "cd /home/azureuser/Dublin-Cycle-safety-planner && docker compose -f docker-compose.yml -f docker-compose.prod.yml start nginx"
+  --pre-hook "docker compose -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.yml -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.prod.yml stop nginx" \
+  --post-hook "docker compose -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.yml -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.prod.yml start nginx"
 ```
 
 **Optional, renewal without downtime:** port 80 already serves `/.well-known/acme-challenge/` from
 `/var/www/certbot`. To switch, run `sudo certbot certonly --webroot -w /var/www/certbot -d cyclesafe.example.ie`
 once while the site is running. Then replace the two hooks in the cron line with
-`--deploy-hook "cd /home/azureuser/Dublin-Cycle-safety-planner && docker compose -f docker-compose.yml -f docker-compose.prod.yml exec nginx nginx -s reload"`.
+`--deploy-hook "docker compose -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.yml -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.prod.yml exec nginx nginx -s reload"`.
 
 ## 9. Back up the database
 
@@ -183,7 +185,7 @@ ls -lh ~/backups
 Daily at 02:30, keeping 14 days (`%` must be written `\%` in cron):
 ```bash
 sudo tee /etc/cron.d/cyclesafe-backup > /dev/null <<'CRON'
-30 2 * * * azureuser cd /home/azureuser/Dublin-Cycle-safety-planner && docker compose -f docker-compose.yml -f docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > /home/azureuser/backups/cyclesafe-$(date +\%F).dump && find /home/azureuser/backups -name '*.dump' -mtime +14 -delete
+30 2 * * * azureuser docker compose -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.yml -f /home/azureuser/Dublin-Cycle-safety-planner/docker-compose.prod.yml exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > /home/azureuser/backups/cyclesafe-$(date +\%F).dump && find /home/azureuser/backups -name '*.dump' -mtime +14 -delete
 CRON
 ```
 
