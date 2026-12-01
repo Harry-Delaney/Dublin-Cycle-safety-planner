@@ -2,7 +2,7 @@ from rest_framework import serializers
 from rest_framework_gis.fields import GeometryField
 from rest_framework_gis.serializers import GeoFeatureModelSerializer
 
-from .models import Area, BikeStation, CycleLane, HazardReport
+from .models import Area, BikeStation, CycleLane, HazardReport, SavedRoute
 
 
 # Each serializer turns a model into a GeoJSON feature: the geometry plus the listed fields
@@ -103,3 +103,13 @@ class AreaStatsSerializer(AreaSerializer):
 
     def get_lane_length_km(self, obj):
         return round(obj.lane_length / 1000, 2)
+
+
+# A user's saved route. The score and length are worked out by the server when it is saved,
+# so they can't be faked; the owner is the logged-in user.
+class SavedRouteSerializer(GeoFeatureModelSerializer):
+    class Meta:
+        model = SavedRoute
+        geo_field = "geometry"
+        fields = ["id", "name", "safety_score", "distance_m", "created_at"]
+        read_only_fields = ["safety_score", "distance_m", "created_at"]

@@ -30,6 +30,43 @@
                     <div id="proximity-results" class="list-group" aria-live="polite"></div>
                 </div>
 
+                <!-- Safe route planner (routes.js): pick a start and end, compare the scored routes,
+                     and save them when logged in -->
+                <div class="filter-section">
+                    <h6>🛣️ Safe Route</h6>
+                    <div class="d-flex gap-2 mb-2">
+                        <button type="button" id="route-mode-btn" class="btn btn-outline-success btn-sm flex-grow-1" aria-pressed="false">Plan a route</button>
+                        <button type="button" id="route-locate-btn" class="btn btn-success btn-sm flex-grow-1">From my location</button>
+                    </div>
+                    <p class="small text-muted mb-2">
+                        Score:
+                        <span class="score-badge" style="background:#1e8449">70+</span> safe
+                        <span class="score-badge" style="background:#f39c12;color:#212529">40&ndash;69</span> mixed
+                        <span class="score-badge" style="background:#c0392b">&lt;40</span> risky
+                    </p>
+                    <div class="d-flex align-items-start gap-2">
+                        <div id="route-spinner" class="spinner-border spinner-border-sm text-success d-none mt-1" aria-hidden="true"></div>
+                        <p id="route-status" class="small text-muted mb-2" role="status" aria-live="polite">Plan a route, then compare how safe each option is.</p>
+                    </div>
+                    <div id="route-results" class="table-responsive"></div>
+                    {% if user.is_authenticated %}
+                        <form id="route-save-form" class="input-group input-group-sm mb-2 d-none">
+                            <label class="visually-hidden" for="route-name">Route name</label>
+                            <input type="text" id="route-name" class="form-control" maxlength="200" required>
+                            <button type="submit" id="route-save-btn" class="btn btn-success">Save route</button>
+                        </form>
+                    {% endif %}
+                    <button type="button" id="route-clear-btn" class="btn btn-outline-secondary btn-sm w-100">Clear route</button>
+                    {% if user.is_authenticated %}
+                        <h6 class="mt-3 mb-2 small fw-semibold">My routes</h6>
+                        <div id="saved-routes-list" class="list-group" aria-live="polite">
+                            <p class="small text-muted mb-0">Loading…</p>
+                        </div>
+                    {% else %}
+                        <p class="small text-muted mt-2 mb-0"><a href="{% url 'login' %}?next={{ request.path|urlencode }}">Log in</a> to save routes.</p>
+                    {% endif %}
+                </div>
+
                 <!-- Report a hazard: button for logged-in users, login link for everyone else -->
                 <div class="filter-section">
                     <h6>⚠️ Report a Hazard</h6>
@@ -190,4 +227,6 @@
     {# Passes the logged-in user's details to map.js #}
     {{ map_config|json_script:"map-config" }}
     <script src="{% static 'js/map.js' %}"></script>
+    {# Safe route planner; uses the map and helpers from map.js, so it loads after it #}
+    <script src="{% static 'js/routes.js' %}"></script>
 {% endblock %}
