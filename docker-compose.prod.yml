@@ -1,0 +1,27 @@
+# Production override, used together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# Local development uses docker-compose.yml on its own and is not affected.
+# !override replaces a list from docker-compose.yml instead of adding to it (Compose 2.24.4+).
+
+services:
+  nginx:
+    ports: !override
+      - "80:80"
+      - "443:443"
+    environment:
+      # Filled into ${DOMAIN} in prod.conf when the container starts (set DOMAIN in .env)
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+      NGINX_ENVSUBST_FILTER: "^DOMAIN$"
+    volumes: !override
+      # The nginx image turns templates/*.template into conf.d/*.conf, so prod.conf
+      # becomes conf.d/default.conf and replaces the local config
+      - ./nginx/prod.conf:/etc/nginx/templates/default.conf.template:ro
+      - static_volume:/app/staticfiles:ro
+      # Certificates from certbot on the VM, and the folder for Let's Encrypt challenge files
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - /var/www/certbot:/var/www/certbot:ro
+
+  pgadmin:
+    # Only reachable from the VM itself; use an SSH tunnel (see docs/DEPLOYMENT.md)
+    ports: !override
+      - "127.0.0.1:5050:80"
