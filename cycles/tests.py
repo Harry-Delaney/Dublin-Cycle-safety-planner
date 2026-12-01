@@ -294,6 +294,19 @@ class MapPageTests(APITestCase):
         self.assertContains(response, 'id="report-hazard"')
         self.assertContains(response, '"username": "carol"')
 
+    # The route planner loads for everyone; saving and "My routes" only show when logged in
+    def test_route_planner_panel(self):
+        response = self.client.get("/")
+        self.assertContains(response, "js/routes.")
+        self.assertContains(response, 'id="route-mode-btn"')
+        self.assertNotContains(response, 'id="route-save-form"')
+        self.assertNotContains(response, 'id="saved-routes-list"')
+
+        self.client.force_login(get_user_model().objects.create_user("dave", password="pw"))
+        response = self.client.get("/")
+        self.assertContains(response, 'id="route-save-form"')
+        self.assertContains(response, 'id="saved-routes-list"')
+
     # The offline page loads, links the manifest and is read-only (POST gives 405)
     def test_offline_page(self):
         response = self.client.get("/offline/")
