@@ -587,13 +587,17 @@ function clearFilters() {
     applyFilters();
 }
 
-// The search and report buttons choose what a map click does.
+// The search, report and route buttons choose what a map click does.
 // A banner at the top of the map shows the current mode, and Esc cancels it.
+// Each change is announced with a "clickmodechange" event so routes.js can keep in step.
+const MODE_BUTTONS = { nearest: 'nearest-search-btn', radius: 'radius-search-btn', route: 'route-mode-btn' };
+
 function setClickMode(mode) {
     clickMode = mode;
     document.getElementById('radius-control').classList.toggle('d-none', mode !== 'radius');
-    ['nearest', 'radius'].forEach(name => {
-        const button = document.getElementById(`${name}-search-btn`);
+    Object.entries(MODE_BUTTONS).forEach(([name, id]) => {
+        const button = document.getElementById(id);
+        if (!button) return;
         button.classList.toggle('active', mode === name);
         button.setAttribute('aria-pressed', mode === name);
     });
@@ -607,6 +611,7 @@ function setClickMode(mode) {
     };
     hint.textContent = messages[mode] || '';
     hint.style.display = mode ? 'block' : 'none';
+    document.dispatchEvent(new CustomEvent('clickmodechange', { detail: { mode } }));
 }
 
 // Clicking the same button again switches the mode off
@@ -614,9 +619,10 @@ function toggleClickMode(mode) {
     setClickMode(clickMode === mode ? null : mode);
 }
 
-// A map click either opens the report form or runs the selected search
+// A map click either opens the report form or runs the selected search.
+// Route mode clicks are handled by routes.js.
 map.on('click', e => {
-    if (!clickMode) return;
+    if (!clickMode || clickMode === 'route') return;
     map.closePopup();
 
     if (clickMode === 'report') {

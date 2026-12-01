@@ -209,3 +209,25 @@ body {
         text-align: center;
     }
 }
+
+/* Safe route planner: score badges and the route comparison table */
+.score-badge {
+    display: inline-block;
+    min-width: 2.2em;
+    padding: 1px 6px;
+    border-radius: 10px;
+    color: white;
+    font-weight: 600;
+    font-size: 0.8rem;
+    text-align: center;
+}
+.route-table {
+    font-size: 0.8rem;
+}
+.route-table tbody tr {
+    cursor: pointer;
+}
+.route-table th,
+.route-table td {
+    white-space: nowrap;
+}

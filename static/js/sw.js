@@ -4,7 +4,7 @@
 
 // Change this after changing this file or the app shell list, so browsers install the
 // new worker and the old caches are deleted
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const SHELL_CACHE = `cyclesafe-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `cyclesafe-data-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -21,6 +21,7 @@ const SHELL_PAGES = ['/', OFFLINE_URL];
 const SHELL_STATIC = [
     'css/style.css',
     'js/map.js',
+    'js/routes.js',
     'js/pwa.js',
     'manifest.webmanifest',
     'icons/apple-touch-icon.png',
