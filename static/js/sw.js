@@ -4,7 +4,7 @@
 
 // Change this after changing this file or the app shell list, so browsers install the
 // new worker and the old caches are deleted
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const SHELL_CACHE = `cyclesafe-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `cyclesafe-data-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -24,6 +24,8 @@ const SHELL_STATIC = [
     'js/pwa.js',
     'manifest.webmanifest',
     'icons/apple-touch-icon.png',
+    'icons/favicon-32.png',
+    'icons/icon-192.png',
     'vendor/bootstrap-5.3.8/css/bootstrap.min.css',
     'vendor/bootstrap-5.3.8/js/bootstrap.bundle.min.js',
     'vendor/leaflet-1.9.4/leaflet.css',
