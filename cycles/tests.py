@@ -6,7 +6,9 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+import requests
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.contrib.gis.geos import GEOSGeometry, LineString, MultiPolygon, Point, Polygon
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
@@ -14,6 +16,8 @@ from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import Area, BikeStation, CycleLane, HazardReport, SavedRoute
+from .routing import score_route
+from .views import RouteScoreThrottle
 
 # Test location used throughout: O'Connell Bridge, Dublin
 LNG, LAT = -6.2592, 53.3473
@@ -429,3 +433,194 @@ class DemoDataCommandTests(APITestCase):
     def test_load_sample_hazards_needs_demo_user(self):
         with self.assertRaises(CommandError):
             call_command("load_sample_hazards", stdout=StringIO())
+
+
+# Two routes from the test location to about 670 m east, as OSRM would send them.
+# The direct route runs straight along the test latitude; the detour goes about 330 m north and back.
+EAST = LNG + 0.01
+NORTH = LAT + 0.003
+DIRECT_COORDS = [[LNG, LAT], [EAST, LAT]]
+DETOUR_COORDS = [[LNG, LAT], [LNG, NORTH], [EAST, NORTH], [EAST, LAT]]
+OSRM_RESPONSE = {
+    "code": "Ok",
+    "routes": [
+        {"geometry": {"type": "LineString", "coordinates": DIRECT_COORDS}, "distance": 666, "duration": 150},
+        {"geometry": {"type": "LineString", "coordinates": DETOUR_COORDS}, "distance": 1333, "duration": 300},
+    ],
+}
+
+
+# A fake requests.get response with the given JSON body (Lab 7 §6.3)
+def fake_response(payload):
+    response = mock.MagicMock()
+    response.json.return_value = payload
+    response.raise_for_status.return_value = None
+    return response
+
+
+# The safety score for a single route (routing.score_route)
+class ScoreRouteTests(APITestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.route = LineString(DIRECT_COORDS, srid=4326)
+
+    # No lanes and no hazards: 0% lane share, score 0
+    def test_no_lanes_scores_zero(self):
+        self.assertEqual(score_route(self.route), {"score": 0.0, "hazard_count": 0, "lane_share": 0.0})
+
+    # A lane along the whole route gives 100% lane share; a pothole on it costs 10 points
+    def test_lane_share_and_hazard_penalty(self):
+        CycleLane.objects.create(geometry=LineString(DIRECT_COORDS, srid=4326))
+        HazardReport.objects.create(hazard_type="pothole", location=Point(LNG + 0.005, LAT, srid=4326))
+        result = score_route(self.route)
+        self.assertAlmostEqual(result["lane_share"], 1.0, places=3)
+        self.assertAlmostEqual(result["score"], 90, places=1)
+        self.assertEqual(result["hazard_count"], 1)
+
+    # A lane 10 m away still counts (inside the 15 m buffer); one 30 m away doesn't
+    def test_lane_buffer_is_15_metres(self):
+        CycleLane.objects.create(geometry=LineString([[LNG, LAT + 10 / 111_000], [EAST, LAT + 10 / 111_000]], srid=4326))
+        self.assertGreater(score_route(self.route)["lane_share"], 0.99)
+        CycleLane.objects.all().update(geometry=LineString([[LNG, LAT + 30 / 111_000], [EAST, LAT + 30 / 111_000]], srid=4326))
+        self.assertEqual(score_route(self.route)["lane_share"], 0.0)
+
+    # A dangerous junction counts twice; a hazard 40 m from the route doesn't count
+    def test_junction_weight_and_hazard_distance(self):
+        CycleLane.objects.create(geometry=LineString(DIRECT_COORDS, srid=4326))
+        HazardReport.objects.create(hazard_type="dangerous_junction",
+                                    location=Point(LNG + 0.005, LAT + 25 / 111_000, srid=4326))
+        HazardReport.objects.create(hazard_type="pothole",
+                                    location=Point(LNG + 0.005, LAT + 40 / 111_000, srid=4326))
+        result = score_route(self.route)
+        self.assertEqual(result["hazard_count"], 1)
+        self.assertAlmostEqual(result["score"], 80, places=1)
+
+
+# POST /api/routes/score/, with requests.get replaced so no network is used
+@mock.patch("cycles.routing.requests.get")
+class ScoreRoutesAPITests(APITestCase):
+    url = "/api/routes/score/"
+    body = {"from": [LNG, LAT], "to": [EAST, LAT]}
+
+    @classmethod
+    def setUpTestData(cls):
+        # Lanes along both routes; two hazards on the direct route only
+        CycleLane.objects.create(geometry=LineString(DIRECT_COORDS, srid=4326))
+        CycleLane.objects.create(geometry=LineString(DETOUR_COORDS, srid=4326))
+        HazardReport.objects.create(hazard_type="pothole", location=Point(LNG + 0.003, LAT, srid=4326))
+        HazardReport.objects.create(hazard_type="dangerous_junction", location=Point(LNG + 0.006, LAT, srid=4326))
+
+    # Routes and throttle counts are cached, so each test starts with an empty cache
+    def setUp(self):
+        cache.clear()
+
+    # The detour avoids the hazards, so it ranks first even though it is longer
+    def test_route_past_hazards_ranks_lower(self, mock_get):
+        mock_get.return_value = fake_response(OSRM_RESPONSE)
+        response = self.client.post(self.url, self.body, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["type"], "FeatureCollection")
+
+        detour, direct = [f["properties"] for f in response.data["features"]]
+        self.assertEqual((detour["rank"], detour["distance_m"]), (1, 1333))
+        self.assertEqual((direct["rank"], direct["hazard_count"]), (2, 2))
+        self.assertAlmostEqual(detour["score"], 100, delta=0.5)
+        self.assertAlmostEqual(direct["score"], 70, delta=0.5)  # 100 - 10 - 10 x 2
+        self.assertEqual(response.data["features"][0]["geometry"]["coordinates"], DETOUR_COORDS)
+
+    # The same request within 10 minutes uses the cache, not the routing server
+    def test_routes_are_cached(self, mock_get):
+        mock_get.return_value = fake_response(OSRM_RESPONSE)
+        self.client.post(self.url, self.body, format="json")
+        self.client.post(self.url, self.body, format="json")
+        self.assertEqual(mock_get.call_count, 1)
+        self.assertEqual(mock_get.call_args.kwargs["timeout"], 5)
+
+    # Missing, non-numeric and out-of-Dublin points give 400 without calling the routing server
+    def test_invalid_points(self, mock_get):
+        cork = [-8.4756, 51.8985]
+        for body in [{"from": [LNG, LAT]}, {"from": ["a", LAT], "to": [EAST, LAT]},
+                     {"from": [LNG], "to": [EAST, LAT]}, {"from": [LNG, LAT], "to": cork}]:
+            response = self.client.post(self.url, body, format="json")
+            self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST, body)
+            self.assertIn("error", response.data)
+        mock_get.assert_not_called()
+
+    # A timeout, an HTTP error or no route found gives 503 with our own message
+    def test_routing_unavailable(self, mock_get):
+        http_error = fake_response({})
+        http_error.raise_for_status.side_effect = requests.HTTPError("500 secret detail")
+        cases = [
+            {"side_effect": requests.Timeout("timed out")},
+            {"return_value": http_error},
+            {"return_value": fake_response({"code": "NoRoute", "routes": []})},
+        ]
+        for case in cases:
+            mock_get.reset_mock(side_effect=True, return_value=True)
+            mock_get.configure_mock(**case)
+            response = self.client.post(self.url, self.body, format="json")
+            self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE, case)
+            self.assertNotIn("secret", response.data["error"])
+
+    # Too many requests in a minute gives 429
+    def test_throttled(self, mock_get):
+        mock_get.return_value = fake_response(OSRM_RESPONSE)
+        with mock.patch.object(RouteScoreThrottle, "THROTTLE_RATES", {"route_score": "2/min"}):
+            codes = [self.client.post(self.url, self.body, format="json").status_code for _ in range(3)]
+        self.assertEqual(codes, [200, 200, 429])
+
+
+# /api/saved-routes/: each user can only see and delete their own routes
+class SavedRouteAPITests(APITestCase):
+    url = "/api/saved-routes/"
+
+    @classmethod
+    def setUpTestData(cls):
+        User = get_user_model()
+        cls.alice = User.objects.create_user("alice", password="pw")
+        cls.bob = User.objects.create_user("bob", password="pw")
+        cls.alice_route = SavedRoute.objects.create(owner=cls.alice, name="Commute",
+                                                    geometry=LineString(DIRECT_COORDS, srid=4326))
+
+    def _payload(self):
+        return {
+            "type": "Feature",
+            "geometry": {"type": "LineString", "coordinates": DIRECT_COORDS},
+            # A faked score is ignored; the server works it out
+            "properties": {"name": "To college", "safety_score": 100},
+        }
+
+    # Logged-out users can't list or save routes
+    def test_anonymous_denied(self):
+        self.assertEqual(self.client.get(self.url).status_code, status.HTTP_403_FORBIDDEN)
+        response = self.client.post(self.url, self._payload(), format="json")
+        self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
+
+    # Saving records the owner and the server's own score and length
+    def test_create_sets_owner_and_score(self):
+        self.client.force_authenticate(self.bob)
+        response = self.client.post(self.url, self._payload(), format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        route = SavedRoute.objects.get(pk=response.data["id"])
+        self.assertEqual(route.owner, self.bob)
+        self.assertEqual(route.safety_score, 0.0)  # no lanes in the test data
+        self.assertAlmostEqual(route.distance_m, 666, delta=5)
+
+    # Bob doesn't see Alice's route and can't delete it; Alice can
+    def test_only_owner_can_see_and_delete(self):
+        self.client.force_authenticate(self.bob)
+        self.assertEqual(self.client.get(self.url).data["features"], [])
+        response = self.client.delete(f"{self.url}{self.alice_route.id}/")
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertTrue(SavedRoute.objects.filter(pk=self.alice_route.id).exists())
+
+        self.client.force_authenticate(self.alice)
+        self.assertEqual(len(self.client.get(self.url).data["features"]), 1)
+        response = self.client.delete(f"{self.url}{self.alice_route.id}/")
+        self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
+
+    # Saved routes can't be edited
+    def test_no_updates(self):
+        self.client.force_authenticate(self.alice)
+        response = self.client.patch(f"{self.url}{self.alice_route.id}/", {"name": "x"}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
