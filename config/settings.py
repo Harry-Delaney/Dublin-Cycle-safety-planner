@@ -105,6 +105,19 @@ REST_FRAMEWORK = {
     "DEFAULT_FILTER_BACKENDS": [
         "django_filters.rest_framework.DjangoFilterBackend",
     ],
+    # Requests allowed per user (or IP address) for throttled views, e.g. route scoring
+    "DEFAULT_THROTTLE_RATES": {
+        "route_score": "20/min",
+    },
+}
+
+# In-memory cache for routing results and throttle counts (Lab 7). Each Gunicorn worker
+# has its own copy, which is fine here: a miss just means one extra call to the routing server.
+CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "cyclesafe",
+    }
 }
 
 # Security settings. Cookies and redirects only require HTTPS when DJANGO_HTTPS=True,
