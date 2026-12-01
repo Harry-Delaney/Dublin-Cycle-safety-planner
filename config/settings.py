@@ -6,6 +6,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 DEBUG = os.environ.get("DJANGO_DEBUG", "False") == "True"
 ALLOWED_HOSTS = os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost").split(",")
+# Extra origins allowed to send POSTs, e.g. "https://cyclesafe.example.ie" (comma-separated, with the scheme).
+# Empty by default: same-site requests already pass because Nginx passes on the browser's Host.
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip() for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()
+]
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -105,7 +110,9 @@ REST_FRAMEWORK = {
 # Security settings. Cookies and redirects only require HTTPS when DJANGO_HTTPS=True,
 # so the app still works over plain HTTP on localhost.
 HTTPS = os.environ.get("DJANGO_HTTPS", "False") == "True"
-SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")  # Nginx tells Django if HTTPS was used
+# Nginx tells Django if HTTPS was used. Safe because Nginx is the only way in (web has no
+# published port) and it overwrites X-Forwarded-Proto on every request, so a client can't fake it.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = HTTPS
 SESSION_COOKIE_SECURE = HTTPS
 CSRF_COOKIE_SECURE = HTTPS
