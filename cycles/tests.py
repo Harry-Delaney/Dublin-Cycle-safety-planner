@@ -290,6 +290,25 @@ class MapPageTests(APITestCase):
         self.assertContains(response, 'id="report-hazard"')
         self.assertContains(response, '"username": "carol"')
 
+    # The offline page loads, links the manifest and is read-only (POST gives 405)
+    def test_offline_page(self):
+        response = self.client.get("/offline/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertContains(response, "You're offline")
+        self.assertContains(response, 'rel="manifest"')
+        response = self.client.post("/offline/")
+        self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    # Every page loads pwa.js and the local libraries, and the install button starts hidden
+    def test_pages_load_pwa_script_and_local_libraries(self):
+        response = self.client.get("/")
+        self.assertContains(response, "js/pwa.")
+        self.assertContains(response, 'id="install-app"')
+        self.assertContains(response, 'd-none">Install app')
+        self.assertContains(response, 'name="theme-color"')
+        self.assertNotContains(response, "unpkg.com")
+        self.assertNotContains(response, "cdn.jsdelivr.net")
+
 
 # Data loader tests, using small sample files
 class LoadDataCommandTests(APITestCase):

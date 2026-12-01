@@ -1,6 +1,7 @@
 from django.contrib.gis.geos import Point
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
+from django.views.decorators.http import require_safe
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -201,3 +202,10 @@ def index(request):
         },
     }
     return render(request, "cycles/index.html", context)
+
+
+# Shown by the service worker when a page can't load because there's no connection.
+# The service worker saves it when the app is installed, so it never needs the server offline.
+@require_safe
+def offline(request):
+    return render(request, "cycles/offline.html")

@@ -18,6 +18,15 @@ body {
     border-radius: 8px;
     box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
+/* Offline banner under the navbar (shown by pwa.js) */
+.offline-banner {
+    background-color: #fff3cd;
+    color: #664d03;
+    border-bottom: 1px solid #ffe69c;
+    padding: 6px 16px;
+    text-align: center;
+    font-size: 0.9rem;
+}
 /* Crosshair cursor while picking a spot on the map */
 #map.picking {
     cursor: crosshair;

@@ -6,11 +6,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Cycle Safe - Dublin Cycle Safety Planner{% endblock %}</title>
 
-    <!-- Bootstrap CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <!-- Web app manifest, so the site can be installed. Theme colour matches the navbar -->
+    <link rel="manifest" href="{% static 'manifest.webmanifest' %}">
+    <meta name="theme-color" content="#0b2545">
+    <!-- Browser tab icons. Without these the browser asks for /favicon.ico and gets a 404 -->
+    <link rel="icon" type="image/png" sizes="32x32" href="{% static 'icons/favicon-32.png' %}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{% static 'icons/icon-192.png' %}">
+    <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
 
-    <!-- Leaflet CSS -->
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    <!-- Bootstrap CSS (local copy, so it still loads without internet) -->
+    <link rel="stylesheet" href="{% static 'vendor/bootstrap-5.3.8/css/bootstrap.min.css' %}">
+
+    <!-- Leaflet CSS (local copy) -->
+    <link rel="stylesheet" href="{% static 'vendor/leaflet-1.9.4/leaflet.css' %}">
 
     <!-- Custom CSS -->
     <link rel="stylesheet" href="{% static 'css/style.css' %}">
@@ -32,6 +40,8 @@
                 <div class="navbar-nav ms-auto align-items-lg-center">
                     <a class="nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}" href="{% url 'index' %}">Map</a>
                     <a class="nav-link" href="/api/">API</a>
+                    {# Shown by pwa.js only when the browser offers to install the app #}
+                    <button type="button" id="install-app" class="btn btn-warning btn-sm ms-lg-3 my-1 my-lg-0 d-none">Install app</button>
                     {% if user.is_authenticated %}
                         {# Admin link for staff only #}
                         {% if user.is_staff %}
@@ -51,6 +61,11 @@
             </div>
         </div>
     </nav>
+
+    <!-- Shown by pwa.js while there's no internet connection -->
+    <div id="offline-banner" class="offline-banner d-none" role="status" aria-live="polite">
+        You're offline. Showing saved data; reporting hazards needs a connection.
+    </div>
 
     <!-- Main Content -->
     <main class="main-content" id="main-content" tabindex="-1">
@@ -72,11 +87,19 @@
         </div>
     </footer>
 
-    <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js" integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI" crossorigin="anonymous"></script>
+    <!-- Bootstrap JS (local copy) -->
+    <script src="{% static 'vendor/bootstrap-5.3.8/js/bootstrap.bundle.min.js' %}"></script>
 
-    <!-- Leaflet JS -->
-    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <!-- Leaflet JS (local copy) -->
+    <script src="{% static 'vendor/leaflet-1.9.4/leaflet.js' %}"></script>
+    <script>
+        // Leaflet finds its default marker images by looking for "marker-icon.png" in its CSS.
+        // collectstatic adds a hash to that name, so tell Leaflet where the images are instead.
+        L.Icon.Default.imagePath = "{% get_static_prefix %}vendor/leaflet-1.9.4/images/";
+    </script>
+
+    <!-- Service worker, install button and offline banner -->
+    <script src="{% static 'js/pwa.js' %}"></script>
 
     {% block scripts %}{% endblock %}
 </body>
