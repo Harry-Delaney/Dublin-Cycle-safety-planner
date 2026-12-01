@@ -1,16 +1,20 @@
+import json
+
 from django.contrib.gis.geos import Point
 from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_safe
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import permissions, status, viewsets
-from rest_framework.decorators import action
+from rest_framework.decorators import action, api_view, permission_classes, throttle_classes
 from rest_framework.response import Response
+from rest_framework.throttling import UserRateThrottle
 from rest_framework_gis.filters import InBBoxFilter
 
 from .filters import BikeStationFilter, CycleLaneFilter, HazardReportFilter
-from .models import Area, BikeStation, CycleLane, HazardReport
-from .permissions import IsReporterOrReadOnly
+from .models import ITM_SRID, Area, BikeStation, CycleLane, HazardReport
+from .permissions import IsOwner, IsReporterOrReadOnly
+from .routing import DUBLIN_BBOX, RoutingUnavailable, get_bike_routes, score_route
 from .serializers import (
     AreaSerializer,
     AreaStatsSerializer,
@@ -20,6 +24,7 @@ from .serializers import (
     DangerZoneSerializer,
     HazardReportDistanceSerializer,
     HazardReportSerializer,
+    SavedRouteSerializer,
 )
 
 
@@ -180,6 +185,92 @@ class AreaViewSet(viewsets.ReadOnlyModelViewSet):
     def lane_lengths(self, request):
         areas = self.areas_with_stats().order_by("-lane_length", "name")
         return Response(AreaStatsSerializer(areas, many=True).data)
+
+
+# Reads a [lng, lat] pair (e.g. "from" or "to") from the request body into a point.
+# Returns an error instead if it's missing, not two numbers, or outside Dublin.
+def parse_route_point(data, name):
+    value = data.get(name)
+    try:
+        lng, lat = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return None, error_response(f"{name} must be a [lng, lat] pair of numbers.")
+
+    min_lng, min_lat, max_lng, max_lat = DUBLIN_BBOX
+    if not (min_lng <= lng <= max_lng and min_lat <= lat <= max_lat):
+        return None, error_response(f"{name} must be inside Dublin.")
+    return Point(lng, lat, srid=4326), None
+
+
+# Limits route scoring per user (or per IP address if logged out), as each request
+# calls the public routing server. The rate is set in settings.DEFAULT_THROTTLE_RATES.
+class RouteScoreThrottle(UserRateThrottle):
+    scope = "route_score"
+
+
+# POST /api/routes/score/ with {"from": [lng, lat], "to": [lng, lat]}
+# Gets bike routes between the points from OSRM and scores each one for safety in PostGIS
+# (see routing.score_route). Returns the routes as GeoJSON, safest first. Anyone can use it.
+@api_view(["POST"])
+@permission_classes([permissions.AllowAny])
+@throttle_classes([RouteScoreThrottle])
+def score_routes(request):
+    start, error = parse_route_point(request.data, "from")
+    if error:
+        return error
+    end, error = parse_route_point(request.data, "to")
+    if error:
+        return error
+
+    try:
+        routes = get_bike_routes(start, end)
+    except RoutingUnavailable as e:
+        # Our own message, never the underlying error text
+        return Response({"error": str(e)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    scored = [{**route, **score_route(route["geometry"])} for route in routes]
+    # Safest first; the shorter route wins a tie
+    scored.sort(key=lambda r: (-r["score"], r["distance_m"]))
+
+    features = [
+        {
+            "type": "Feature",
+            "geometry": json.loads(route["geometry"].geojson),
+            "properties": {
+                "rank": rank,
+                "score": round(route["score"], 1),
+                "hazard_count": route["hazard_count"],
+                "lane_share": round(route["lane_share"], 3),
+                "distance_m": round(route["distance_m"]),
+                "duration_s": round(route["duration_s"]),
+            },
+        }
+        for rank, route in enumerate(scored, start=1)
+    ]
+    return Response({"type": "FeatureCollection", "features": features})
+
+
+# Saved routes at /api/saved-routes/
+# Logged-in users can save, list and delete their own routes; other users' routes are hidden (404)
+class SavedRouteViewSet(viewsets.ModelViewSet):
+    serializer_class = SavedRouteSerializer
+    pagination_class = None
+    permission_classes = [permissions.IsAuthenticated, IsOwner]
+    http_method_names = ["get", "post", "delete", "head", "options"]
+
+    # Only the logged-in user's routes
+    def get_queryset(self):
+        return self.request.user.saved_routes.all()
+
+    # Record the owner and work out the safety score and length on the server
+    def perform_create(self, serializer):
+        geometry = serializer.validated_data["geometry"]
+        serializer.save(
+            owner=self.request.user,
+            safety_score=round(score_route(geometry)["score"], 1),
+            # Length in metres, measured in ITM rather than degrees
+            distance_m=round(geometry.transform(ITM_SRID, clone=True).length, 1),
+        )
 
 
 # The map page. ensure_csrf_cookie gives the browser the token map.js needs
