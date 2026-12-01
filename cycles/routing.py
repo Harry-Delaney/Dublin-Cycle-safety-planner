@@ -14,7 +14,9 @@ from .models import ITM_SRID, METRES_PER_DEGREE, Buffer, CycleLane, HazardReport
 OSRM_BIKE_URL = (
     "https://routing.openstreetmap.de/routed-bike/route/v1/driving/{lng1},{lat1};{lng2},{lat2}"
 )
-OSRM_PARAMS = {"alternatives": "true", "geometries": "geojson", "overview": "full"}
+# alternatives=3 asks for up to 3 routes besides the main one (4 in total). It is a
+# maximum: OSRM only returns alternatives that differ enough, so there are often fewer.
+OSRM_PARAMS = {"alternatives": "3", "geometries": "geojson", "overview": "full"}
 # The server's usage policy asks clients to say who they are
 USER_AGENT = "DublinCycleSafetyPlanner/1.0 (route safety scoring for a Dublin cycling map)"
 ROUTE_CACHE_SECONDS = 600  # 10 minutes, as in Lab 7
@@ -39,7 +41,7 @@ def get_bike_routes(start, end):
     """
     Ask OSRM for bike routes from start to end (both Points in 4326).
     Returns a list of {"geometry": LineString, "distance_m": float, "duration_s": float},
-    the main route first, then any alternatives. Raises RoutingUnavailable on failure.
+    the main route first, then up to 3 alternatives. Raises RoutingUnavailable on failure.
     """
     # Rounded to 4 decimal places (about 10 m) so clicks a few metres apart share a cache entry
     cache_key = "bike_routes_{:.4f}_{:.4f}_{:.4f}_{:.4f}".format(start.x, start.y, end.x, end.y)
