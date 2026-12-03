@@ -4,7 +4,7 @@
 
 // Change this after changing this file or the app shell list, so browsers install the
 // new worker and the old caches are deleted
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const SHELL_CACHE = `cyclesafe-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `cyclesafe-data-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -22,6 +22,7 @@ const SHELL_STATIC = [
     'css/style.css',
     'js/map.js',
     'js/routes.js',
+    'js/alerts.js',
     'js/pwa.js',
     'manifest.webmanifest',
     'icons/apple-touch-icon.png',
@@ -103,6 +104,11 @@ self.addEventListener('fetch', event => {
     if (url.origin !== self.location.origin) return;
 
     if (BYPASS_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) return;
+
+    // Requests sent with cache: 'no-store' (ride mode's live hazard checks) go straight to
+    // the network: a saved copy would be out of date, and one entry per GPS position
+    // would push the map's saved layers out of the data cache
+    if (request.cache === 'no-store') return;
 
     if (url.pathname.startsWith('/api/')) {
         event.respondWith(networkFirst(request));
