@@ -307,6 +307,14 @@ class MapPageTests(APITestCase):
         self.assertContains(response, 'id="route-save-form"')
         self.assertContains(response, 'id="saved-routes-list"')
 
+    # Ride mode is on the map page for everyone, with its status line for screen readers
+    def test_ride_mode_panel(self):
+        response = self.client.get("/")
+        self.assertContains(response, "js/alerts.")
+        self.assertContains(response, 'id="ride-mode-btn"')
+        self.assertRegex(response.content.decode(), r'id="ride-status"[^>]*role="status"')
+        self.assertContains(response, 'id="ride-toasts"')
+
     # The offline page loads, links the manifest and is read-only (POST gives 405)
     def test_offline_page(self):
         response = self.client.get("/offline/")

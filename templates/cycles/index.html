@@ -67,6 +67,17 @@
                     {% endif %}
                 </div>
 
+                <!-- Ride mode (alerts.js): follows your position and warns about hazards ahead -->
+                <div class="filter-section">
+                    <h6>🚴 Ride Mode</h6>
+                    <p class="small text-muted mb-2">Live alerts for hazards within 100 m while you cycle. Keeps the screen on.</p>
+                    <div class="d-flex gap-2">
+                        <button type="button" id="ride-mode-btn" class="btn btn-outline-warning btn-sm flex-grow-1" aria-pressed="false">Start ride mode</button>
+                        <button type="button" id="ride-recentre-btn" class="btn btn-outline-secondary btn-sm d-none">Re-centre</button>
+                    </div>
+                    <p id="ride-status" class="small text-muted mt-2 mb-0" role="status" aria-live="polite"></p>
+                </div>
+
                 <!-- Report a hazard: button for logged-in users, login link for everyone else -->
                 <div class="filter-section">
                     <h6>⚠️ Report a Hazard</h6>
@@ -180,6 +191,8 @@
                 <div id="map" role="region" aria-label="Map of Dublin cycle lanes, bike stations and hazard reports"></div>
                 <!-- Hint banner shown while picking a spot on the map -->
                 <div class="map-hint" id="map-hint" aria-live="polite"></div>
+                <!-- Ride mode hazard alerts, nearest first -->
+                <div class="ride-toasts" id="ride-toasts"></div>
                 <div class="loading" id="loading">
                     <div class="spinner-border text-primary" role="status">
                         <span class="visually-hidden">Loading...</span>
@@ -229,4 +242,6 @@
     <script src="{% static 'js/map.js' %}"></script>
     {# Safe route planner; uses the map and helpers from map.js, so it loads after it #}
     <script src="{% static 'js/routes.js' %}"></script>
+    {# Ride mode hazard alerts; also uses the map from map.js #}
+    <script src="{% static 'js/alerts.js' %}"></script>
 {% endblock %}
