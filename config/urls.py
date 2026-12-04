@@ -2,11 +2,13 @@ from django.contrib import admin
 from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
+from cycles.health import ready
 from cycles.views import index, legacy_api_redirect, offline
 
 urlpatterns = [
     path("", index, name="index"),  # Map page
     path("offline/", offline, name="offline"),  # Fallback page used by the service worker
+    path("health/ready/", ready, name="ready"),  # Docker healthcheck
     path("admin/", admin.site.urls),
     path("accounts/", include("django.contrib.auth.urls")),  # Login and logout pages
     # API version 1. The schema and Swagger UI come before the router so they aren't

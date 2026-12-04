@@ -12,7 +12,7 @@ from django.core.cache import cache
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.contrib.gis.geos import GEOSGeometry, LineString, MultiPolygon, Point, Polygon
 from django.core.management import CommandError, call_command
-from django.db import IntegrityError, transaction
+from django.db import DatabaseError, IntegrityError, transaction
 from rest_framework import status
 from rest_framework.test import APITestCase
 
@@ -754,3 +754,18 @@ class APIVersionTests(APITestCase):
         response = self.client.get("/api/v1/docs/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertContains(response, "swagger")
+
+
+class HealthCheckTests(APITestCase):
+    def test_ready_when_database_works(self):
+        response = self.client.get("/health/ready/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.json(), {"status": "ready"})
+
+    def test_not_ready_when_database_fails(self):
+        with mock.patch("cycles.health.connection.cursor", side_effect=DatabaseError):
+            response = self.client.get("/health/ready/")
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+
+    def test_post_not_allowed(self):
+        self.assertEqual(self.client.post("/health/ready/").status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
