@@ -57,7 +57,7 @@ Nginx is the only way into the site and serves the static files. Django and the 
 reachable inside the Docker network. Data is kept in Docker volumes across restarts.
 
 Django's MVC pattern: models and spatial queries in `cycles/models.py`, logic in `cycles/views.py`
-(API and map page), and templates in `templates/` with `static/js/map.js` loading data from the API.
+(API and map page), and templates in `templates/` with ES modules in `static/js/` (entry point `main.js`, all requests through `api.js`) loading data from the API.
 
 ## Setup
 
@@ -86,7 +86,7 @@ Requires Docker Desktop and Git.
 
 Migrations and static files run automatically when the web container starts. Open:
 - Map: http://localhost:8000
-- API: http://localhost:8000/api/
+- API: http://localhost:8000/api/v1/ (Swagger UI docs at http://localhost:8000/api/v1/docs/, OpenAPI schema at `/api/v1/schema/`)
 - Admin: http://localhost:8000/admin/
 - pgAdmin: http://127.0.0.1:5050 (register a server with host `db`, port `5432` and the
   `POSTGRES_*` values from `.env`)
@@ -134,13 +134,13 @@ the same setup would need the domain in `DJANGO_ALLOWED_HOSTS`, an HTTPS certifi
 
 | Query | Used for | PostGIS | Endpoint |
 |-------|----------|---------|----------|
-| Nearest neighbour | Nearest bikes | KNN `<->`, re-sorted by `ST_DistanceSphere` | `/api/stations/nearest/` |
-| Within radius | Hazards nearby | `ST_DWithin` prefilter, then `ST_DistanceSphere` | `/api/hazards/nearby/` |
-| Distance to lines | Hazards near lanes | `ST_DWithin` prefilter, then `ST_DistanceSphere`, in `EXISTS` | `/api/hazards/near_lanes/` |
-| Buffer | Danger zones | `ST_Transform` to ITM (2157), `ST_Buffer`, back to 4326 | `/api/hazards/danger_zones/` |
-| Buffer + intersection | At-risk lanes | `ST_DWithin` prefilter, then `ST_Intersects` with each zone, in `EXISTS` | `/api/lanes/at_risk/` |
-| Containment | Hazards per area | `ST_Within` | `/api/areas/hazard_counts/` |
-| Intersection + length | Km of lane per area | `ST_Intersection`, `ST_Length` | `/api/areas/lane_lengths/` |
+| Nearest neighbour | Nearest bikes | KNN `<->`, re-sorted by `ST_DistanceSphere` | `/api/v1/stations/nearest/` |
+| Within radius | Hazards nearby | `ST_DWithin` prefilter, then `ST_DistanceSphere` | `/api/v1/hazards/nearby/` |
+| Distance to lines | Hazards near lanes | `ST_DWithin` prefilter, then `ST_DistanceSphere`, in `EXISTS` | `/api/v1/hazards/near_lanes/` |
+| Buffer | Danger zones | `ST_Transform` to ITM (2157), `ST_Buffer`, back to 4326 | `/api/v1/hazards/danger_zones/` |
+| Buffer + intersection | At-risk lanes | `ST_DWithin` prefilter, then `ST_Intersects` with each zone, in `EXISTS` | `/api/v1/lanes/at_risk/` |
+| Containment | Hazards per area | `ST_Within` | `/api/v1/areas/hazard_counts/` |
+| Intersection + length | Km of lane per area | `ST_Intersection`, `ST_Length` | `/api/v1/areas/lane_lengths/` |
 | Bounding box | Loading data in an area | `&&` | `?in_bbox=` |
 
 The KNN operator measures in degrees, which put stations in the wrong order in Dublin, so the
@@ -160,7 +160,7 @@ The same queries as SQL are in [`docs/demo_queries.sql`](docs/demo_queries.sql),
 
 ## API
 
-Base URL `/api/`. Responses are GeoJSON. Anyone can read; creating hazards needs login, and only the
+Base URL `/api/v1/` (old `/api/...` links redirect there with a 308). Interactive docs: `/api/v1/docs/`. Responses are GeoJSON. Anyone can read; creating hazards needs login, and only the
 reporter can edit or delete.
 
 | Method | Endpoint | Notes |
@@ -175,7 +175,7 @@ reporter can edit or delete.
 | POST | `/hazards/` | login required |
 | PATCH / DELETE | `/hazards/{id}/` | reporter only |
 
-Example: report a hazard with `POST /api/hazards/` (logged in):
+Example: report a hazard with `POST /api/v1/hazards/` (logged in):
 ```json
 {
   "type": "Feature",
@@ -185,12 +185,15 @@ Example: report a hazard with `POST /api/hazards/` (logged in):
 ```
 `hazard_type` is one of `pothole`, `poor_visibility`, `dangerous_junction`, `obstruction`, `other`.
 The reporter and dates are set by the server. Search results include a `distance_m` field, e.g.
-`/api/hazards/nearby/?lat=53.3306&lng=-6.2652&distance=500` returns the Portobello pothole at
+`/api/v1/hazards/nearby/?lat=53.3306&lng=-6.2652&distance=500` returns the Portobello pothole at
 `0.0` m and the wheelie bins at `232.5` m.
 
 Filters: `has_bikes`, `min_bikes` (stations); `hazard_type`, `mine`, `reported_after` (hazards);
-`lane_type` (lanes); `in_bbox` (all). Invalid input returns HTTP 400, e.g.
-`{"error": "distance must be greater than 0 and no more than 5000."}`.
+`lane_type` (lanes); `in_bbox` (all).
+
+Every error uses one format, with the matching status (400, 403, 404, 405, 429, 500, 503):
+`{"error": {"code": "invalid", "message": "distance must be greater than 0 and no more than 5000.", "details": null}}`.
+`details` holds field errors for invalid data, or `{"wait_seconds": ...}` when throttled.
 
 ## Database schema
 
