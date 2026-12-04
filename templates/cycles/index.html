@@ -237,11 +237,8 @@
 {% endblock %}
 
 {% block scripts %}
-    {# Passes the logged-in user's details to map.js #}
+    {# Passes the logged-in user's details to layers.js #}
     {{ map_config|json_script:"map-config" }}
-    <script src="{% static 'js/map.js' %}"></script>
-    {# Safe route planner; uses the map and helpers from map.js, so it loads after it #}
-    <script src="{% static 'js/routes.js' %}"></script>
-    {# Ride mode hazard alerts; also uses the map from map.js #}
-    <script src="{% static 'js/alerts.js' %}"></script>
+    {# ES module entry point: it imports the other map modules (layers, hazards, routes, ride mode...) #}
+    <script type="module" src="{% static 'js/main.js' %}"></script>
 {% endblock %}

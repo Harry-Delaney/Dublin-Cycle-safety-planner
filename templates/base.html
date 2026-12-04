@@ -39,7 +39,7 @@
             <div class="collapse navbar-collapse" id="main-nav">
                 <div class="navbar-nav ms-auto align-items-lg-center">
                     <a class="nav-link {% if request.resolver_match.url_name == 'index' %}active{% endif %}" href="{% url 'index' %}">Map</a>
-                    <a class="nav-link" href="/api/">API</a>
+                    <a class="nav-link" href="/api/v1/docs/">API</a>
                     {# Shown by pwa.js only when the browser offers to install the app #}
                     <button type="button" id="install-app" class="btn btn-warning btn-sm ms-lg-3 my-1 my-lg-0 d-none">Install app</button>
                     {% if user.is_authenticated %}
