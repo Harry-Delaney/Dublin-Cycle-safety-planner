@@ -36,14 +36,14 @@ Built with Django (GeoDjango), PostgreSQL/PostGIS and Leaflet, running in Docker
 | Database | PostgreSQL 16 + PostGIS 3.4, pgAdmin 4 |
 | Backend | Django 5.1 (GeoDjango), Django REST Framework, djangorestframework-gis, django-filter, Gunicorn |
 | Front end | Bootstrap 5.3, Leaflet 1.9.4, OpenStreetMap |
-| Deployment | Docker Compose, Nginx reverse proxy, custom subnet `172.28.0.0/16` |
+| Deployment | Docker Compose, Nginx reverse proxy, separate `frontend` (nginx, web) and `backend` (web, db, pgAdmin) networks |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     Browser["Browser<br/>Bootstrap + Leaflet"]
-    subgraph Docker["Docker network 172.28.0.0/16"]
+    subgraph Docker["Docker networks: frontend + backend"]
         Nginx["Nginx"]
         Web["Django + Gunicorn"]
         DB[("PostGIS")]
@@ -225,8 +225,8 @@ Open data, CC BY 4.0, loaded from `data/` by `load_all_data`:
   into the Docker image
 - Gunicorn runs behind Nginx; the database has no port open to the host and pgAdmin only listens on `127.0.0.1`
 - The web container runs as a non-root user on a custom Docker subnet
-- Nginx hides its version and adds security headers; Django adds clickjacking protection, and
-  secure cookies and HSTS when `DJANGO_HTTPS=True`
+- Nginx hides its version and is the only place that sets the security headers (clickjacking, nosniff,
+  referrer policy); Django adds secure cookies and HSTS when `DJANGO_HTTPS=True`
 - CSRF protection on every change, login needed to report, and only the reporter can edit or delete
 
 **Accessibility** (designed towards WCAG 2.1 AA)

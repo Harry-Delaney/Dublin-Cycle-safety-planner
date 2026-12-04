@@ -34,7 +34,6 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
-    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -155,14 +154,17 @@ HTTPS = os.environ.get("DJANGO_HTTPS", "False") == "True"
 # published port) and it overwrites X-Forwarded-Proto on every request, so a client can't fake it.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = HTTPS
+SECURE_REDIRECT_EXEMPT = [r"^health/"]  # the healthcheck must not be redirected to HTTPS
 SESSION_COOKIE_SECURE = HTTPS
 CSRF_COOKIE_SECURE = HTTPS
 SECURE_HSTS_SECONDS = 31536000 if HTTPS else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
 SESSION_COOKIE_HTTPONLY = True
-SECURE_CONTENT_TYPE_NOSNIFF = True
-# Tells other sites (e.g. the map tile servers) only which site is asking, never the full page URL
-SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
-X_FRAME_OPTIONS = "DENY"
+# X-Frame-Options, X-Content-Type-Options and Referrer-Policy are sent by Nginx only (see
+# nginx/*.conf), so static files, /sw.js and Django responses all get one copy of each.
+# The checks that expect them in Django are silenced for that reason.
+SECURE_CONTENT_TYPE_NOSNIFF = False  # Django sends it by default
+SECURE_REFERRER_POLICY = None
+SILENCED_SYSTEM_CHECKS = ["security.W002", "security.W006"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
