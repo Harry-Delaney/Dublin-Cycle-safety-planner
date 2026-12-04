@@ -26,7 +26,7 @@ class BikeStationDistanceSerializer(BikeStationSerializer):
     class Meta(BikeStationSerializer.Meta):
         fields = BikeStationSerializer.Meta.fields + ["distance_m"]
 
-    def get_distance_m(self, obj):
+    def get_distance_m(self, obj) -> float:
         return round(obj.distance.m, 1)
 
 
@@ -57,7 +57,7 @@ class HazardReportDistanceSerializer(HazardReportSerializer):
     class Meta(HazardReportSerializer.Meta):
         fields = HazardReportSerializer.Meta.fields + ["distance_m"]
 
-    def get_distance_m(self, obj):
+    def get_distance_m(self, obj) -> float:
         return round(obj.distance.m, 1)
 
 
@@ -101,7 +101,7 @@ class AreaStatsSerializer(AreaSerializer):
     class Meta(AreaSerializer.Meta):
         fields = AreaSerializer.Meta.fields + ["hazard_count", "lane_length_km"]
 
-    def get_lane_length_km(self, obj):
+    def get_lane_length_km(self, obj) -> float:
         return round(obj.lane_length / 1000, 2)
 
 
@@ -113,3 +113,27 @@ class SavedRouteSerializer(GeoFeatureModelSerializer):
         geo_field = "geometry"
         fields = ["id", "name", "safety_score", "distance_m", "created_at"]
         read_only_fields = ["safety_score", "distance_m", "created_at"]
+
+
+# API documentation only: the shape of every error response (see exceptions.py)
+class ErrorDetailSerializer(serializers.Serializer):
+    code = serializers.CharField(help_text="Fixed error word, e.g. invalid, not_found, throttled")
+    message = serializers.CharField(help_text="Readable message to show the user")
+    details = serializers.JSONField(allow_null=True, help_text="Field errors, wait time, or null")
+
+
+class ErrorSerializer(serializers.Serializer):
+    error = ErrorDetailSerializer()
+
+
+# API documentation only: the request body for POST /api/v1/routes/score/
+class RouteScoreRequestSerializer(serializers.Serializer):
+    # "from" is a Python keyword, so the field is named in the dict below
+    to = serializers.ListField(child=serializers.FloatField(), min_length=2, max_length=2,
+                               help_text="Destination as [lng, lat], inside Dublin")
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields["from"] = serializers.ListField(child=serializers.FloatField(), min_length=2, max_length=2,
+                                               help_text="Start as [lng, lat], inside Dublin")
+        return {"from": fields.pop("from"), **fields}

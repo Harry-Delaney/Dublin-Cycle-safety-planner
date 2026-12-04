@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_gis",
     "django_filters",
+    "drf_spectacular",  # OpenAPI schema and Swagger UI (Lab 3)
     "cycles",
 ]
 
@@ -33,7 +34,6 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
-    "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -79,14 +79,24 @@ TIME_ZONE = "Europe/Dublin"
 USE_I18N = True
 USE_TZ = True
 
+# Errors from the app (e.g. unexpected API errors, with their traceback) go to the
+# container log, so `docker compose logs web` shows them
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"cycles": {"handlers": ["console"], "level": "WARNING"}},
+}
+
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-# Static file names include a hash of their contents, so browsers fetch the new CSS and JS after an update
+# Static file names include a hash of their contents, so browsers fetch the new CSS and JS after an update.
+# The custom storage also rewrites ES module imports to the hashed names (see config/storage.py)
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+    "staticfiles": {"BACKEND": "config.storage.ManifestStaticFilesStorage"},
 }
 
 # Go back to the map after logging in or out
@@ -109,6 +119,23 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "route_score": "20/min",
     },
+    # Every error comes back as {"error": {"code", "message", "details"}} (cycles/exceptions.py)
+    "EXCEPTION_HANDLER": "cycles.exceptions.api_exception_handler",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+# API documentation at /api/v1/docs/ (Lab 3)
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Cycle Safe API",
+    "DESCRIPTION": (
+        "Dublin cycling data with spatial queries in PostGIS: bike stations, hazard reports, "
+        "cycle lanes and areas as GeoJSON, plus proximity searches, danger zones and route "
+        "safety scoring. Anyone can read; adding hazards and saving routes needs a login. "
+        'Errors use one format: {"error": {"code", "message", "details"}}.'
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,  # Don't list the schema endpoint inside the schema
+    "SCHEMA_PATH_PREFIX": r"/api/v1",  # Group endpoints by the part after this (stations, hazards...)
 }
 
 # In-memory cache for routing results and throttle counts (Lab 7). Each Gunicorn worker
@@ -127,14 +154,17 @@ HTTPS = os.environ.get("DJANGO_HTTPS", "False") == "True"
 # published port) and it overwrites X-Forwarded-Proto on every request, so a client can't fake it.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 SECURE_SSL_REDIRECT = HTTPS
+SECURE_REDIRECT_EXEMPT = [r"^health/"]  # the healthcheck must not be redirected to HTTPS
 SESSION_COOKIE_SECURE = HTTPS
 CSRF_COOKIE_SECURE = HTTPS
 SECURE_HSTS_SECONDS = 31536000 if HTTPS else 0
 SECURE_HSTS_INCLUDE_SUBDOMAINS = HTTPS
 SESSION_COOKIE_HTTPONLY = True
-SECURE_CONTENT_TYPE_NOSNIFF = True
-# Tells other sites (e.g. the map tile servers) only which site is asking, never the full page URL
-SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
-X_FRAME_OPTIONS = "DENY"
+# X-Frame-Options, X-Content-Type-Options and Referrer-Policy are sent by Nginx only (see
+# nginx/*.conf), so static files, /sw.js and Django responses all get one copy of each.
+# The checks that expect them in Django are silenced for that reason.
+SECURE_CONTENT_TYPE_NOSNIFF = False  # Django sends it by default
+SECURE_REFERRER_POLICY = None
+SILENCED_SYSTEM_CHECKS = ["security.W002", "security.W006"]
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
