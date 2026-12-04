@@ -415,7 +415,7 @@ class SavedRouteViewSet(viewsets.ModelViewSet):
         )
 
 
-# The map page. ensure_csrf_cookie gives the browser the token map.js needs
+# The map page. ensure_csrf_cookie gives the browser the token api.js needs
 # to send when reporting, editing or deleting hazards.
 @ensure_csrf_cookie
 def index(request):
@@ -427,7 +427,7 @@ def index(request):
         "total_areas": Area.objects.count(),
         "hazard_types": HazardReport.HazardType.choices,
         "lane_types": CycleLane.LaneType.choices,
-        # Who is logged in, passed to map.js so it knows whether to show edit/delete buttons
+        # Who is logged in, passed to the map page (layers.js) so hazards.js knows whether to show edit/delete buttons
         "map_config": {
             "isAuthenticated": user.is_authenticated,
             "username": user.get_username() if user.is_authenticated else None,

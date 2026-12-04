@@ -93,10 +93,11 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-# Static file names include a hash of their contents, so browsers fetch the new CSS and JS after an update
+# Static file names include a hash of their contents, so browsers fetch the new CSS and JS after an update.
+# The custom storage also rewrites ES module imports to the hashed names (see config/storage.py)
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
-    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.ManifestStaticFilesStorage"},
+    "staticfiles": {"BACKEND": "config.storage.ManifestStaticFilesStorage"},
 }
 
 # Go back to the map after logging in or out

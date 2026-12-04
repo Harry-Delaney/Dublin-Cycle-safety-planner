@@ -9,6 +9,7 @@ from unittest import mock
 import requests
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
+from django.contrib.staticfiles.storage import staticfiles_storage
 from django.contrib.gis.geos import GEOSGeometry, LineString, MultiPolygon, Point, Polygon
 from django.core.management import CommandError, call_command
 from django.db import IntegrityError, transaction
@@ -286,7 +287,7 @@ class MapPageTests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertContains(response, 'name="username"')
 
-    # Logged in: the report button shows and the username is passed to map.js
+    # Logged in: the report button shows and the username is passed to the map scripts
     def test_report_button_when_logged_in(self):
         user = get_user_model().objects.create_user("carol", password="pw")
         self.client.force_login(user)
@@ -297,7 +298,6 @@ class MapPageTests(APITestCase):
     # The route planner loads for everyone; saving and "My routes" only show when logged in
     def test_route_planner_panel(self):
         response = self.client.get("/")
-        self.assertContains(response, "js/routes.")
         self.assertContains(response, 'id="route-mode-btn"')
         self.assertNotContains(response, 'id="route-save-form"')
         self.assertNotContains(response, 'id="saved-routes-list"')
@@ -310,10 +310,21 @@ class MapPageTests(APITestCase):
     # Ride mode is on the map page for everyone, with its status line for screen readers
     def test_ride_mode_panel(self):
         response = self.client.get("/")
-        self.assertContains(response, "js/alerts.")
         self.assertContains(response, 'id="ride-mode-btn"')
         self.assertRegex(response.content.decode(), r'id="ride-status"[^>]*role="status"')
         self.assertContains(response, 'id="ride-toasts"')
+
+    # The map scripts load as one ES module entry point, and the collected main.js imports
+    # the hashed file names (the ones the service worker precaches), not the plain ones
+    def test_map_scripts_load_as_modules(self):
+        response = self.client.get("/")
+        self.assertContains(response, f'<script type="module" src="{staticfiles_storage.url("js/main.js")}">')
+        with staticfiles_storage.open(staticfiles_storage.stored_name("js/main.js")) as f:
+            main = f.read().decode()
+        for module in ["routes", "alerts", "layers"]:
+            hashed = staticfiles_storage.stored_name(f"js/{module}.js").split("/")[-1]
+            self.assertIn(f'from "./{hashed}";', main)
+        self.assertNotIn("./routes.js", main)
 
     # The offline page loads, links the manifest and is read-only (POST gives 405)
     def test_offline_page(self):
