@@ -1,9 +1,9 @@
 // Ride mode: live hazard alerts while cycling. The browser tracks your position with
-// watchPosition, the map follows you, and GET /api/hazards/nearby/ is asked for hazards
+// watchPosition, the map follows you, and GET /api/v1/hazards/nearby/ is asked for hazards
 // within 100 m. Each hazard is announced once: an on-screen toast, a vibration and, if
 // allowed, a system notification. The screen is kept awake while riding.
 //
-// Loaded after map.js and uses its shared map and formatDistance helper.
+// Loaded after map.js and uses its shared map, API_BASE and helpers (formatDistance, apiErrorMessage).
 (function (global) {
     'use strict';
 
@@ -173,11 +173,11 @@
 
             const params = new URLSearchParams({ lat: latlng.lat, lng: latlng.lng, distance: ALERT_DISTANCE_M });
             try {
-                const response = await fetch(`/api/hazards/nearby/?${params}`, {
+                const response = await fetch(`${API_BASE}/hazards/nearby/?${params}`, {
                     cache: 'no-store', signal: this.request.signal
                 });
                 const data = await response.json().catch(() => ({}));
-                if (!response.ok) throw new Error(data.error || data.detail || `Request failed (${response.status})`);
+                if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
                 this.alertNew(data.features || []);
                 this.showRidingStatus();
             } catch (error) {

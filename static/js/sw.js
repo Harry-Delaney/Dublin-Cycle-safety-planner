@@ -4,7 +4,7 @@
 
 // Change this after changing this file or the app shell list, so browsers install the
 // new worker and the old caches are deleted
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = 'v5';
 const SHELL_CACHE = `cyclesafe-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `cyclesafe-data-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -134,9 +134,11 @@ async function networkFirst(request) {
     } catch (error) {
         const cached = await cache.match(request);
         if (cached) return cached;
-        // Same {"error": ...} shape as the API, so map.js shows the message
+        // Same {"error": {code, message, details}} shape as the API, so map.js shows the message
         return new Response(
-            JSON.stringify({ error: "You're offline and this data hasn't been saved yet." }),
+            JSON.stringify({ error: {
+                code: 'offline', message: "You're offline and this data hasn't been saved yet.", details: null
+            } }),
             { status: 503, headers: { 'Content-Type': 'application/json' } }
         );
     }

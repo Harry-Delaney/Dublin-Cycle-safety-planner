@@ -40,14 +40,14 @@ class BikeStationAPITests(APITestCase):
 
     # The list comes back as GeoJSON with all stations
     def test_list_is_feature_collection(self):
-        response = self.client.get("/api/stations/")
+        response = self.client.get("/api/v1/stations/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["type"], "FeatureCollection")
         self.assertEqual(len(response.data["features"]), 3)
 
     # Nearest stations are sorted closest first, with distances in metres
     def test_nearest_orders_by_distance(self):
-        response = self.client.get("/api/stations/nearest/", {"lat": LAT, "lng": LNG})
+        response = self.client.get("/api/v1/stations/nearest/", {"lat": LAT, "lng": LNG})
         names = [f["properties"]["name"] for f in response.data["features"]]
         self.assertEqual(names, ["Close empty", "Medium", "Far"])
         self.assertAlmostEqual(response.data["features"][0]["properties"]["distance_m"], 66, delta=5)
@@ -66,19 +66,19 @@ class BikeStationAPITests(APITestCase):
     # has_bikes=true skips the empty station
     def test_nearest_with_bikes_skips_empty_station(self):
         response = self.client.get(
-            "/api/stations/nearest/", {"lat": LAT, "lng": LNG, "has_bikes": "true", "limit": 1}
+            "/api/v1/stations/nearest/", {"lat": LAT, "lng": LNG, "has_bikes": "true", "limit": 1}
         )
         names = [f["properties"]["name"] for f in response.data["features"]]
         self.assertEqual(names, ["Medium"])
 
     # Missing coordinates give a 400 error
     def test_nearest_requires_coordinates(self):
-        response = self.client.get("/api/stations/nearest/")
+        response = self.client.get("/api/v1/stations/nearest/")
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # Impossible coordinates (latitude 95) give a 400 error
     def test_nearest_rejects_out_of_range_coordinates(self):
-        response = self.client.get("/api/stations/nearest/", {"lat": 95, "lng": LNG})
+        response = self.client.get("/api/v1/stations/nearest/", {"lat": 95, "lng": LNG})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
 
@@ -101,52 +101,52 @@ class HazardReportAPITests(APITestCase):
 
     # Only the hazard within 50 m of the lane is returned; at 500 m both are
     def test_near_lanes_uses_metres(self):
-        response = self.client.get("/api/hazards/near_lanes/")
+        response = self.client.get("/api/v1/hazards/near_lanes/")
         ids = [f["id"] for f in response.data["features"]]
         self.assertEqual(ids, [self.near.id])
 
-        response = self.client.get("/api/hazards/near_lanes/", {"distance": 500})
+        response = self.client.get("/api/v1/hazards/near_lanes/", {"distance": 500})
         self.assertEqual(len(response.data["features"]), 2)
 
     # Only hazards within 100 m of the test location are returned
     def test_nearby(self):
-        response = self.client.get("/api/hazards/nearby/", {"lat": LAT, "lng": LNG, "distance": 100})
+        response = self.client.get("/api/v1/hazards/nearby/", {"lat": LAT, "lng": LNG, "distance": 100})
         ids = [f["id"] for f in response.data["features"]]
         self.assertEqual(ids, [self.near.id])
 
     # Distances of 0 or non-numbers give a 400 error
     def test_distance_must_be_in_range(self):
-        response = self.client.get("/api/hazards/near_lanes/", {"distance": 0})
+        response = self.client.get("/api/v1/hazards/near_lanes/", {"distance": 0})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        response = self.client.get("/api/hazards/nearby/", {"lat": LAT, "lng": LNG, "distance": "far"})
+        response = self.client.get("/api/v1/hazards/nearby/", {"lat": LAT, "lng": LNG, "distance": "far"})
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
     # Filtering by hazard type
     def test_filter_by_type(self):
-        response = self.client.get("/api/hazards/", {"hazard_type": "obstruction"})
+        response = self.client.get("/api/v1/hazards/", {"hazard_type": "obstruction"})
         ids = [f["id"] for f in response.data["features"]]
         self.assertEqual(ids, [self.far.id])
 
     # Logged-out users cannot report hazards
     def test_anonymous_cannot_create(self):
-        response = self.client.post("/api/hazards/", self._payload(), format="json")
+        response = self.client.post("/api/v1/hazards/", self._payload(), format="json")
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
     # A logged-in user can report a hazard and is recorded as the reporter
     def test_create_sets_reporter(self):
         self.client.force_authenticate(self.alice)
-        response = self.client.post("/api/hazards/", self._payload(), format="json")
+        response = self.client.post("/api/v1/hazards/", self._payload(), format="json")
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
         self.assertEqual(response.data["properties"]["reported_by"], "alice")
 
     # Another user cannot edit the hazard, but the reporter can delete it
     def test_only_reporter_can_edit(self):
         self.client.force_authenticate(self.bob)
-        response = self.client.patch(f"/api/hazards/{self.near.id}/", {"description": "x"}, format="json")
+        response = self.client.patch(f"/api/v1/hazards/{self.near.id}/", {"description": "x"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_403_FORBIDDEN)
 
         self.client.force_authenticate(self.alice)
-        response = self.client.delete(f"/api/hazards/{self.near.id}/")
+        response = self.client.delete(f"/api/v1/hazards/{self.near.id}/")
         self.assertEqual(response.status_code, status.HTTP_204_NO_CONTENT)
 
     # A new hazard in GeoJSON format, as the map would send it
@@ -204,7 +204,7 @@ class DangerZoneAPITests(APITestCase):
 
     # Each hazard comes back as a polygon about 25 m in radius (checked by its area in ITM)
     def test_danger_zones_are_polygons_in_metres(self):
-        response = self.client.get("/api/hazards/danger_zones/")
+        response = self.client.get("/api/v1/hazards/danger_zones/")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["type"], "FeatureCollection")
         self.assertEqual(len(response.data["features"]), 2)
@@ -217,16 +217,16 @@ class DangerZoneAPITests(APITestCase):
 
     # The 33 m hazard's zone reaches the lane at 50 m but not at 25 m
     def test_at_risk_lanes_depend_on_buffer(self):
-        response = self.client.get("/api/lanes/at_risk/")
+        response = self.client.get("/api/v1/lanes/at_risk/")
         self.assertEqual(response.data["features"], [])
 
-        response = self.client.get("/api/lanes/at_risk/", {"buffer": 50})
+        response = self.client.get("/api/v1/lanes/at_risk/", {"buffer": 50})
         ids = [f["id"] for f in response.data["features"]]
         self.assertEqual(ids, [self.lane.id])
 
     # Buffers of 0, over 200 or not a number give a 400 error with a message
     def test_buffer_must_be_in_range(self):
-        for url in ("/api/hazards/danger_zones/", "/api/lanes/at_risk/"):
+        for url in ("/api/v1/hazards/danger_zones/", "/api/v1/lanes/at_risk/"):
             for value in (0, 201, "wide"):
                 response = self.client.get(url, {"buffer": value})
                 self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
@@ -249,7 +249,7 @@ class AreaAPITests(APITestCase):
 
     # The busy area has 3 hazards, the quiet one 0, and the busy one is listed first
     def test_hazard_counts(self):
-        response = self.client.get("/api/areas/hazard_counts/")
+        response = self.client.get("/api/v1/areas/hazard_counts/")
         counts = {f["properties"]["name"]: f["properties"]["hazard_count"]
                   for f in response.data["features"]}
         self.assertEqual(counts, {"Busy": 3, "Quiet": 0})
@@ -261,7 +261,7 @@ class AreaAPITests(APITestCase):
         y = LAT + 0.005
         CycleLane.objects.create(name="Crossing", geometry=LineString(
             (LNG + 0.015, y), (LNG + 0.035, y), srid=4326))
-        response = self.client.get("/api/areas/lane_lengths/")
+        response = self.client.get("/api/v1/areas/lane_lengths/")
         lengths = {f["properties"]["name"]: f["properties"]["lane_length_km"]
                    for f in response.data["features"]}
         self.assertAlmostEqual(lengths["Quiet"], 0.665, delta=0.01)
@@ -517,10 +517,10 @@ class ScoreRouteTests(APITestCase):
         self.assertAlmostEqual(result["score"], 80, places=1)
 
 
-# POST /api/routes/score/, with requests.get replaced so no network is used
+# POST /api/v1/routes/score/, with requests.get replaced so no network is used
 @mock.patch("cycles.routing.requests.get")
 class ScoreRoutesAPITests(APITestCase):
-    url = "/api/routes/score/"
+    url = "/api/v1/routes/score/"
     body = {"from": [LNG, LAT], "to": [EAST, LAT]}
 
     @classmethod
@@ -581,7 +581,7 @@ class ScoreRoutesAPITests(APITestCase):
             mock_get.configure_mock(**case)
             response = self.client.post(self.url, self.body, format="json")
             self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE, case)
-            self.assertNotIn("secret", response.data["error"])
+            self.assertNotIn("secret", response.data["error"]["message"])
 
     # Too many requests in a minute gives 429
     def test_throttled(self, mock_get):
@@ -591,9 +591,9 @@ class ScoreRoutesAPITests(APITestCase):
         self.assertEqual(codes, [200, 200, 429])
 
 
-# /api/saved-routes/: each user can only see and delete their own routes
+# /api/v1/saved-routes/: each user can only see and delete their own routes
 class SavedRouteAPITests(APITestCase):
-    url = "/api/saved-routes/"
+    url = "/api/v1/saved-routes/"
 
     @classmethod
     def setUpTestData(cls):
@@ -645,3 +645,101 @@ class SavedRouteAPITests(APITestCase):
         self.client.force_authenticate(self.alice)
         response = self.client.patch(f"{self.url}{self.alice_route.id}/", {"name": "x"}, format="json")
         self.assertEqual(response.status_code, status.HTTP_405_METHOD_NOT_ALLOWED)
+
+
+# Every API error has the shape {"error": {"code", "message", "details"}}
+class APIErrorFormatTests(APITestCase):
+    def assertError(self, response, status_code, code):
+        self.assertEqual(response.status_code, status_code)
+        self.assertEqual(set(response.data["error"]), {"code", "message", "details"})
+        self.assertEqual(response.data["error"]["code"], code)
+        self.assertTrue(response.data["error"]["message"])
+
+    # Bad query parameters (our own checks) and bad fields (serializer validation)
+    def test_validation_errors(self):
+        response = self.client.get("/api/v1/hazards/nearby/", {"lat": "x", "lng": LNG})
+        self.assertError(response, status.HTTP_400_BAD_REQUEST, "invalid")
+        self.assertEqual(response.data["error"]["message"], "Provide numeric lat and lng values.")
+
+        self.client.force_authenticate(get_user_model().objects.create_user("erin", password="pw"))
+        body = {"type": "Feature", "geometry": {"type": "Point", "coordinates": [LNG, LAT]},
+                "properties": {"hazard_type": "lava"}}
+        response = self.client.post("/api/v1/hazards/", body, format="json")
+        self.assertError(response, status.HTTP_400_BAD_REQUEST, "invalid")
+        self.assertIn("hazard_type", response.data["error"]["details"])
+
+    def test_auth_permission_not_found_and_method_errors(self):
+        self.assertError(self.client.post("/api/v1/hazards/", {}, format="json"),
+                         status.HTTP_403_FORBIDDEN, "not_authenticated")
+        self.assertError(self.client.get("/api/v1/hazards/999999/"), status.HTTP_404_NOT_FOUND, "not_found")
+        # Permissions are checked before the method, so log in to see the 405
+        self.client.force_authenticate(get_user_model().objects.create_user("finn", password="pw"))
+        self.assertError(self.client.put("/api/v1/stations/", {}, format="json"),
+                         status.HTTP_405_METHOD_NOT_ALLOWED, "method_not_allowed")
+
+    # A bug in a view is logged with its traceback, and the client gets a plain 500
+    def test_unexpected_error_is_logged_and_hidden(self):
+        with mock.patch("cycles.views.BikeStationViewSet.list", side_effect=RuntimeError("secret internals")):
+            with self.assertLogs("cycles.exceptions", level="ERROR") as logs:
+                response = self.client.get("/api/v1/stations/")
+        self.assertError(response, status.HTTP_500_INTERNAL_SERVER_ERROR, "server_error")
+        self.assertNotIn("secret", json.dumps(response.data))
+        self.assertIn("secret internals", "\n".join(logs.output))
+
+
+# Route scoring errors (throttled, routing server down) use the same format
+@mock.patch("cycles.routing.requests.get")
+class RouteScoreErrorFormatTests(APITestCase):
+    url = "/api/v1/routes/score/"
+    body = {"from": [LNG, LAT], "to": [EAST, LAT]}
+
+    def setUp(self):
+        cache.clear()
+
+    def test_throttled_and_unavailable(self, mock_get):
+        mock_get.side_effect = requests.Timeout("timed out")
+        response = self.client.post(self.url, self.body, format="json")
+        self.assertEqual(response.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+        self.assertEqual(response.data["error"]["code"], "service_unavailable")
+
+        with mock.patch.object(RouteScoreThrottle, "THROTTLE_RATES", {"route_score": "1/min"}):
+            self.client.post(self.url, self.body, format="json")
+            response = self.client.post(self.url, self.body, format="json")
+        self.assertEqual(response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertEqual(response.data["error"]["code"], "throttled")
+        self.assertGreater(response.data["error"]["details"]["wait_seconds"], 0)
+
+
+# The API lives under /api/v1/; old /api/ links redirect there, and the docs load
+class APIVersionTests(APITestCase):
+    # GET keeps its query string; 308 means POST is repeated as POST, not turned into a GET
+    def test_old_urls_redirect(self):
+        response = self.client.get("/api/hazards/nearby/?lat=53.3&lng=-6.2")
+        self.assertEqual(response.status_code, status.HTTP_308_PERMANENT_REDIRECT)
+        self.assertEqual(response["Location"], "/api/v1/hazards/nearby/?lat=53.3&lng=-6.2")
+
+        response = self.client.post("/api/routes/score/", {}, format="json")
+        self.assertEqual(response.status_code, status.HTTP_308_PERMANENT_REDIRECT)
+        self.assertEqual(response["Location"], "/api/v1/routes/score/")
+
+        self.assertEqual(self.client.get("/api/")["Location"], "/api/v1/")
+
+    # Following the redirect gives the same data as the new URL
+    def test_redirect_reaches_endpoint(self):
+        response = self.client.get("/api/stations/", follow=True)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["type"], "FeatureCollection")
+
+    # The OpenAPI schema lists the versioned endpoints, and Swagger UI loads
+    def test_schema_and_docs(self):
+        response = self.client.get("/api/v1/schema/", {"format": "json"})
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        paths = json.loads(response.content)["paths"]
+        for path in ("/api/v1/hazards/nearby/", "/api/v1/routes/score/", "/api/v1/lanes/at_risk/"):
+            self.assertIn(path, paths)
+        parameters = {p["name"] for p in paths["/api/v1/hazards/nearby/"]["get"]["parameters"]}
+        self.assertTrue({"lat", "lng", "distance"} <= parameters)
+
+        response = self.client.get("/api/v1/docs/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertContains(response, "swagger")

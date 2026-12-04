@@ -148,6 +148,24 @@ function getCookie(name) {
     return cookieValue;
 }
 
+// All API URLs start here, so a new API version is a one-line change
+const API_BASE = '/api/v1';
+
+// Turns an API error body into a message for the user. Every error has the shape
+// {"error": {"code", "message", "details"}}; for invalid data, details lists the fields,
+// e.g. "hazard_type: "lava" is not a valid choice."
+function apiErrorMessage(data, status) {
+    const error = data && data.error;
+    if (!error || !error.message) return `Request failed (${status})`;
+    const details = error.details;
+    if (error.code === 'invalid' && details && typeof details === 'object') {
+        return Object.entries(details)
+            .map(([field, problems]) => `${field}: ${[].concat(problems).join(' ')}`)
+            .join('\n');
+    }
+    return error.message;
+}
+
 // Loads GeoJSON from the API. Each filter becomes a URL option, e.g. ?hazard_type=pothole
 // An AbortController signal can be passed to cancel the request.
 async function fetchFeatures(path, filters = {}, signal = undefined) {
@@ -160,17 +178,17 @@ async function fetchFeatures(path, filters = {}, signal = undefined) {
         }
     });
 
-    const response = await fetch(`${path}?${params}`, { signal });
+    const response = await fetch(`${API_BASE}${path}?${params}`, { signal });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-        throw new Error(data.error || `Request failed (${response.status})`);
+        throw new Error(apiErrorMessage(data, response.status));
     }
     return data.features || [];
 }
 
 // Sends a new, edited or deleted hazard to the API (POST, PATCH or DELETE)
-async function sendJson(method, url, body) {
-    const response = await fetch(url, {
+async function sendJson(method, path, body) {
+    const response = await fetch(`${API_BASE}${path}`, {
         method,
         headers: {
             'Content-Type': 'application/json',
@@ -179,22 +197,15 @@ async function sendJson(method, url, body) {
         body: body ? JSON.stringify(body) : undefined
     });
     if (!response.ok) {
-        let message = `Request failed (${response.status})`;
-        try {
-            const data = await response.json();
-            message = Object.entries(data)
-                .map(([field, errors]) => `${field}: ${[].concat(errors).join(' ')}`)
-                .join('\n');
-        } catch (e) {
-        }
-        throw new Error(message);
+        const data = await response.json().catch(() => ({}));
+        throw new Error(apiErrorMessage(data, response.status));
     }
     return response.status === 204 ? null : response.json();
 }
 
 // Each load function asks the API for one layer, keeps the result and draws it on the map
 async function loadStations(filters = {}) {
-    current.stations = await fetchFeatures('/api/stations/', filters);
+    current.stations = await fetchFeatures('/stations/', filters);
     displayStations(current.stations);
 }
 
@@ -205,20 +216,20 @@ async function loadHazards(filters = {}) {
     if (params.hazard_type && params.hazard_type.length === 0) {
         current.hazards = [];
     } else if (nearLanes) {
-        current.hazards = await fetchFeatures('/api/hazards/near_lanes/', { ...params, distance });
+        current.hazards = await fetchFeatures('/hazards/near_lanes/', { ...params, distance });
     } else {
-        current.hazards = await fetchFeatures('/api/hazards/', params);
+        current.hazards = await fetchFeatures('/hazards/', params);
     }
     displayHazards(current.hazards);
 }
 
 async function loadLanes(filters = {}) {
-    current.lanes = await fetchFeatures('/api/lanes/', filters);
+    current.lanes = await fetchFeatures('/lanes/', filters);
     displayLanes(current.lanes);
 }
 
 async function loadAreas() {
-    current.areas = await fetchFeatures('/api/areas/hazard_counts/');
+    current.areas = await fetchFeatures('/areas/hazard_counts/');
     displayAreas(current.areas);
 }
 
@@ -412,8 +423,8 @@ async function loadDangerZones() {
     status.textContent = 'Loading danger zones…';
     try {
         const [zones, lanes] = await Promise.all([
-            fetchFeatures('/api/hazards/danger_zones/', { buffer }, signal),
-            fetchFeatures('/api/lanes/at_risk/', { buffer }, signal)
+            fetchFeatures('/hazards/danger_zones/', { buffer }, signal),
+            fetchFeatures('/lanes/at_risk/', { buffer }, signal)
         ]);
         displayDangerZones(zones, lanes);
         status.textContent = `${zones.length} danger zone${zones.length === 1 ? '' : 's'} of ${buffer} m, ` +
@@ -654,7 +665,7 @@ async function runProximitySearch(latlng, mode) {
         let heading;
 
         if (isRadiusSearch) {
-            features = await fetchFeatures('/api/hazards/nearby/', {
+            features = await fetchFeatures('/hazards/nearby/', {
                 ...params,
                 distance: radius,
                 hazard_type: getCurrentFilters().hazards.hazard_type
@@ -662,7 +673,7 @@ async function runProximitySearch(latlng, mode) {
             heading = `${features.length} hazard${features.length === 1 ? '' : 's'} within ${radius} m`;
             L.circle(latlng, { radius, color: '#198754', fillOpacity: 0.08 }).addTo(proximityLayer);
         } else {
-            features = await fetchFeatures('/api/stations/nearest/', { ...params, has_bikes: 'true', limit: 5 });
+            features = await fetchFeatures('/stations/nearest/', { ...params, has_bikes: 'true', limit: 5 });
             heading = features.length ? `${features.length} nearest stations with bikes` : 'No stations with bikes found';
         }
 
@@ -761,9 +772,9 @@ async function saveHazard(event) {
 
     try {
         if (editingHazardId) {
-            await sendJson('PATCH', `/api/hazards/${editingHazardId}/`, { type: 'Feature', properties });
+            await sendJson('PATCH', `/hazards/${editingHazardId}/`, { type: 'Feature', properties });
         } else {
-            await sendJson('POST', '/api/hazards/', {
+            await sendJson('POST', '/hazards/', {
                 type: 'Feature',
                 geometry: { type: 'Point', coordinates: [pendingLocation.lng, pendingLocation.lat] },
                 properties
@@ -784,7 +795,7 @@ async function saveHazard(event) {
 async function deleteHazard(id) {
     if (!confirm('Delete this hazard report?')) return;
     try {
-        await sendJson('DELETE', `/api/hazards/${id}/`);
+        await sendJson('DELETE', `/hazards/${id}/`);
         map.closePopup();
         await refreshHazards();
     } catch (error) {

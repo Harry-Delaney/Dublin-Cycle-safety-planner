@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "rest_framework",
     "rest_framework_gis",
     "django_filters",
+    "drf_spectacular",  # OpenAPI schema and Swagger UI (Lab 3)
     "cycles",
 ]
 
@@ -79,6 +80,15 @@ TIME_ZONE = "Europe/Dublin"
 USE_I18N = True
 USE_TZ = True
 
+# Errors from the app (e.g. unexpected API errors, with their traceback) go to the
+# container log, so `docker compose logs web` shows them
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"cycles": {"handlers": ["console"], "level": "WARNING"}},
+}
+
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
@@ -109,6 +119,23 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "route_score": "20/min",
     },
+    # Every error comes back as {"error": {"code", "message", "details"}} (cycles/exceptions.py)
+    "EXCEPTION_HANDLER": "cycles.exceptions.api_exception_handler",
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+}
+
+# API documentation at /api/v1/docs/ (Lab 3)
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Cycle Safe API",
+    "DESCRIPTION": (
+        "Dublin cycling data with spatial queries in PostGIS: bike stations, hazard reports, "
+        "cycle lanes and areas as GeoJSON, plus proximity searches, danger zones and route "
+        "safety scoring. Anyone can read; adding hazards and saving routes needs a login. "
+        'Errors use one format: {"error": {"code", "message", "details"}}.'
+    ),
+    "VERSION": "1.0.0",
+    "SERVE_INCLUDE_SCHEMA": False,  # Don't list the schema endpoint inside the schema
+    "SCHEMA_PATH_PREFIX": r"/api/v1",  # Group endpoints by the part after this (stations, hazards...)
 }
 
 # In-memory cache for routing results and throttle counts (Lab 7). Each Gunicorn worker

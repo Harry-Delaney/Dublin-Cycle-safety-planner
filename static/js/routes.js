@@ -1,9 +1,9 @@
 // Safe route planner: pick a start and end on the map (or start from your location),
-// get bike routes scored for safety by POST /api/routes/score/, compare them in the side
-// panel, and save the ones you like (logged-in users) to /api/saved-routes/.
+// get bike routes scored for safety by POST /api/v1/routes/score/, compare them in the side
+// panel, and save the ones you like (logged-in users) to /api/v1/saved-routes/.
 //
 // Loaded after map.js and uses its shared map, helpers (formatDistance, fetchFeatures,
-// sendJson, getCookie) and click modes (setClickMode, "route" mode).
+// sendJson, getCookie, apiErrorMessage, API_BASE) and click modes (setClickMode, "route" mode).
 (function (global) {
     'use strict';
 
@@ -159,7 +159,7 @@
             this.setLoading(true);
             this.setStatus('Finding and scoring routes…');
             try {
-                const response = await fetch('/api/routes/score/', {
+                const response = await fetch(`${API_BASE}/routes/score/`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
                     body: JSON.stringify({ from: [start.lng, start.lat], to: [end.lng, end.lat] }),
@@ -167,7 +167,7 @@
                 });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok) {
-                    throw new Error(data.error || data.detail || `Request failed (${response.status})`);
+                    throw new Error(apiErrorMessage(data, response.status));
                 }
                 this.showRoutes(data.features || []);
             } catch (error) {
@@ -313,7 +313,7 @@
             const button = document.getElementById('route-save-btn');
             button.disabled = true;
             try {
-                await sendJson('POST', '/api/saved-routes/', {
+                await sendJson('POST', '/saved-routes/', {
                     type: 'Feature',
                     geometry: route.geometry,
                     properties: { name }
@@ -330,7 +330,7 @@
         // "My routes": each saved route has a Show button (name, score, length) and a Delete button
         async loadSaved() {
             try {
-                const saved = await fetchFeatures('/api/saved-routes/');
+                const saved = await fetchFeatures('/saved-routes/');
                 if (!saved.length) {
                     const empty = document.createElement('p');
                     empty.className = 'small text-muted mb-0';
@@ -385,7 +385,7 @@
         async deleteSaved(route) {
             if (!confirm(`Delete "${route.properties.name}"?`)) return;
             try {
-                await sendJson('DELETE', `/api/saved-routes/${route.id}/`);
+                await sendJson('DELETE', `/saved-routes/${route.id}/`);
                 this.setStatus(`Deleted "${route.properties.name}".`);
                 await this.loadSaved();
             } catch (error) {

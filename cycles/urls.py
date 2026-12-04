@@ -6,7 +6,7 @@ from .views import (
 )
 
 # The router creates the list and detail URLs for each viewset,
-# e.g. /api/hazards/ and /api/hazards/5/
+# e.g. /api/v1/hazards/ and /api/v1/hazards/5/ (the prefix is set in config/urls.py)
 router = DefaultRouter()
 router.register(r"stations", BikeStationViewSet)
 router.register(r"hazards", HazardReportViewSet)

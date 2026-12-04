@@ -1,8 +1,22 @@
 from django_filters import rest_framework as filters
+from rest_framework_gis.filters import InBBoxFilter
 
 from .models import BikeStation, CycleLane, HazardReport
 
-# Filters let the API narrow results with URL options, e.g. /api/stations/?has_bikes=true
+# Filters let the API narrow results with URL options, e.g. /api/v1/stations/?has_bikes=true
+
+
+# ?in_bbox=min_lng,min_lat,max_lng,max_lat (spatial lookup, uses the GiST index).
+# Same filter as rest_framework_gis; only its API docs entry is corrected: the library
+# gives the numbers type "float", which isn't an OpenAPI type, so it becomes "number"
+# and is shown as one comma-separated value.
+class BBoxFilter(InBBoxFilter):
+    def get_schema_operation_parameters(self, view):
+        parameters = super().get_schema_operation_parameters(view)
+        for parameter in parameters:
+            parameter["schema"]["items"]["type"] = "number"
+            parameter.update(style="form", explode=False)
+        return parameters
 
 
 # Bike station filters
