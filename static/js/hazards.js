@@ -4,6 +4,7 @@
 
 import { apiFetch, fetchFeatures } from './api.js';
 import { config, current, layers, map } from './layers.js';
+import { isNetworkError, queueReport, setQueueNote } from './offline-queue.js';
 import { escapeHtml } from './utils.js';
 
 /** Colour for each hazard type, used for the pins and the dots in the filters. */
@@ -134,6 +135,23 @@ function announceChange() {
     document.dispatchEvent(new CustomEvent('hazardschange'));
 }
 
+// POSTs a new hazard. With no connection (offline, or fetch fails) it is queued in IndexedDB
+// instead (offline-queue.js). A refusal from the API, such as invalid data, is thrown as usual.
+// Returns true if the hazard was sent, false if it was queued.
+async function createHazard(body) {
+    if (navigator.onLine) {
+        try {
+            await apiFetch('/hazards/', { method: 'POST', body });
+            return true;
+        } catch (error) {
+            if (!isNetworkError(error)) throw error;
+        }
+    }
+    await queueReport(body);
+    await setQueueNote("Saved offline. It will be sent when you're back online");
+    return false;
+}
+
 // Saves the form: PATCH for an edit, or POST with the clicked location for a new hazard.
 // The API's message is shown in the form if it refuses.
 async function saveHazard(event) {
@@ -152,18 +170,17 @@ async function saveHazard(event) {
                 method: 'PATCH',
                 body: { type: 'Feature', properties }
             });
+            hazardModal.hide();
+            announceChange();
         } else {
-            await apiFetch('/hazards/', {
-                method: 'POST',
-                body: {
-                    type: 'Feature',
-                    geometry: { type: 'Point', coordinates: [pendingLocation.lng, pendingLocation.lat] },
-                    properties
-                }
+            const sent = await createHazard({
+                type: 'Feature',
+                geometry: { type: 'Point', coordinates: [pendingLocation.lng, pendingLocation.lat] },
+                properties
             });
+            hazardModal.hide();
+            if (sent) announceChange();
         }
-        hazardModal.hide();
-        announceChange();
     } catch (error) {
         const errors = document.getElementById('hazard-form-errors');
         errors.textContent = error.message;

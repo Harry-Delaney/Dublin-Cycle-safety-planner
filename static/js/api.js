@@ -56,7 +56,7 @@ function queryString(params) {
  * @param {AbortSignal} [options.signal] Cancels the request (AbortController).
  * @param {RequestCache} [options.cache] e.g. 'no-store' to skip the service worker's data cache.
  * @returns {Promise<object|null>} The parsed reply, or null for 204 No Content.
- * @throws {Error} With the API's message when the response is not ok.
+ * @throws {Error} With the API's message and the HTTP status as error.status when the response is not ok.
  */
 export async function apiFetch(path, { method = 'GET', params = {}, body, signal, cache } = {}) {
     const headers = {};
@@ -73,7 +73,11 @@ export async function apiFetch(path, { method = 'GET', params = {}, body, signal
     if (response.status === 204) return null;
 
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
+    if (!response.ok) {
+        const error = new Error(apiErrorMessage(data, response.status));
+        error.status = response.status;  // Lets callers tell a refused request from a lost connection
+        throw error;
+    }
     return data;
 }
 

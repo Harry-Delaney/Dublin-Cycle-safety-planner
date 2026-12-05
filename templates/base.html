@@ -64,8 +64,11 @@
 
     <!-- Shown by pwa.js while there's no internet connection -->
     <div id="offline-banner" class="offline-banner d-none" role="status" aria-live="polite">
-        You're offline. Showing saved data; reporting hazards and planning routes need a connection.
+        You're offline. Showing saved data. Hazard reports will be saved and sent when you're back online; route planning needs a connection.
     </div>
+
+    <!-- Reports saved offline, waiting to be sent (offline-queue.js) -->
+    <div id="queue-banner" class="offline-banner d-none" role="status" aria-live="polite"></div>
 
     <!-- Main Content -->
     <main class="main-content" id="main-content" tabindex="-1">
