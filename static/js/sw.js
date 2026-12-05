@@ -4,7 +4,7 @@
 
 // Change this after changing this file or the app shell list, so browsers install the
 // new worker and the old caches are deleted
-const CACHE_VERSION = 'v6';
+const CACHE_VERSION = 'v8';
 const SHELL_CACHE = `cyclesafe-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `cyclesafe-data-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -28,6 +28,7 @@ const SHELL_STATIC = [
     'js/modes.js',
     'js/stations.js',
     'js/hazards.js',
+    'js/offline-queue.js',
     'js/lanes.js',
     'js/areas.js',
     'js/legend.js',
@@ -101,6 +102,20 @@ self.addEventListener('activate', event => {
                  .map(name => caches.delete(name))
         );
         await self.clients.claim();
+    })());
+});
+
+
+// Background Sync: the browser fires this when the connection returns, even if the tab was
+// in the background. The worker can't send the reports itself (the CSRF token is read from a
+// cookie, which workers can't see), so it asks open pages to run the queue. If no page is
+// open, the queue is sent the next time the map loads. Browsers without Background Sync
+// never fire this, and offline-queue.js falls back to the "online" event.
+self.addEventListener('sync', event => {
+    if (event.tag !== 'sync-hazards') return;
+    event.waitUntil((async () => {
+        const pages = await self.clients.matchAll({ type: 'window' });
+        pages.forEach(page => page.postMessage({ type: 'sync-hazards' }));
     })());
 });
 

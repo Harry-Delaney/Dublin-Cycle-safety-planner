@@ -7,6 +7,7 @@ import { initDangerZones } from './danger-zones.js';
 import { applyFilters, clearFilters, initFilters } from './filters.js';
 import { initHazards, openHazardForm } from './hazards.js';
 import { current, map } from './layers.js';
+import { initOfflineQueue } from './offline-queue.js';
 import { initLegend } from './legend.js';
 import { clickMode, setClickMode, toggleClickMode } from './modes.js';
 import { RideMode } from './alerts.js';
@@ -64,3 +65,4 @@ SafeRoutes.init();
 RideMode.init();
 
 applyFilters();
+initOfflineQueue();

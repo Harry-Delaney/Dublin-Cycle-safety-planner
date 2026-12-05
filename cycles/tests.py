@@ -321,10 +321,24 @@ class MapPageTests(APITestCase):
         self.assertContains(response, f'<script type="module" src="{staticfiles_storage.url("js/main.js")}">')
         with staticfiles_storage.open(staticfiles_storage.stored_name("js/main.js")) as f:
             main = f.read().decode()
-        for module in ["routes", "alerts", "layers"]:
+        for module in ["routes", "alerts", "layers", "offline-queue"]:
             hashed = staticfiles_storage.stored_name(f"js/{module}.js").split("/")[-1]
             self.assertIn(f'from "./{hashed}";', main)
         self.assertNotIn("./routes.js", main)
+
+    # The offline queue's banner is on the page, and the service worker precaches the queue module
+    def test_offline_queue_banner_and_precache(self):
+        self.assertContains(self.client.get("/"), 'id="queue-banner"')
+        with staticfiles_storage.open(staticfiles_storage.stored_name("js/sw.js")) as f:
+            worker = f.read().decode()
+        self.assertIn("'js/offline-queue.js'", worker)
+        self.assertIn("'sync-hazards'", worker)
+
+    # The offline banner says reports are queued, not that they need a connection
+    def test_offline_banner_text(self):
+        response = self.client.get("/")
+        self.assertContains(response, "Hazard reports will be saved and sent")
+        self.assertNotContains(response, "reporting hazards and planning routes need")
 
     # The offline page loads, links the manifest and is read-only (POST gives 405)
     def test_offline_page(self):
