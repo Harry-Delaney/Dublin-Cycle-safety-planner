@@ -15,7 +15,7 @@
     --paper: #F4F2EC;
     --ink: #1E2328;
     --rule: #E2DFD6;                /* thin borders on paper and white */
-    --sign-font: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+    --sign-font: var(--bs-font-sans-serif);
     /* Focus ring: ink inner ring and yellow outer ring, visible on light and dark backgrounds */
     --focus-ring: 0 0 0 2px var(--ink), 0 0 0 5px var(--safety-yellow);
 
@@ -24,22 +24,6 @@
     --bs-link-color-rgb: 30, 35, 40;
     --bs-link-hover-color: #000;
     --bs-link-hover-color-rgb: 0, 0, 0;
-}
-
-/* Signage face, self-hosted so it works offline (SIL Open Font License, see fonts/OFL.txt) */
-@font-face {
-    font-family: "Barlow Condensed";
-    font-style: normal;
-    font-weight: 600;
-    font-display: swap;
-    src: url("../fonts/barlow-condensed-latin-600.woff2") format("woff2");
-}
-@font-face {
-    font-family: "Barlow Condensed";
-    font-style: normal;
-    font-weight: 700;
-    font-display: swap;
-    src: url("../fonts/barlow-condensed-latin-700.woff2") format("woff2");
 }
 
 body {
