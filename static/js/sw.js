@@ -4,7 +4,7 @@
 
 // Change this after changing this file or the app shell list, so browsers install the
 // new worker and the old caches are deleted
-const CACHE_VERSION = 'v8';
+const CACHE_VERSION = 'v9';
 const SHELL_CACHE = `cyclesafe-shell-${CACHE_VERSION}`;
 const DATA_CACHE = `cyclesafe-data-${CACHE_VERSION}`;
 const KNOWN_CACHES = [SHELL_CACHE, DATA_CACHE];
@@ -42,6 +42,10 @@ const SHELL_STATIC = [
     'icons/apple-touch-icon.png',
     'icons/favicon-32.png',
     'icons/icon-192.png',
+    'icons/favicon.svg',
+    // Self-hosted signage font, so headings keep their look offline
+    'fonts/barlow-condensed-latin-600.woff2',
+    'fonts/barlow-condensed-latin-700.woff2',
     'vendor/bootstrap-5.3.8/css/bootstrap.min.css',
     'vendor/bootstrap-5.3.8/js/bootstrap.bundle.min.js',
     'vendor/leaflet-1.9.4/leaflet.css',
