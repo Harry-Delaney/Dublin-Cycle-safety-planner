@@ -6,10 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Cycle Safe - Dublin Cycle Safety Planner{% endblock %}</title>
 
-    <!-- Web app manifest, so the site can be installed. Theme colour matches the navbar -->
+    <!-- Web app manifest, so the site can be installed. Theme colour matches the asphalt navbar -->
     <link rel="manifest" href="{% static 'manifest.webmanifest' %}">
-    <meta name="theme-color" content="#0b2545">
-    <!-- Browser tab icons. Without these the browser asks for /favicon.ico and gets a 404 -->
+    <meta name="theme-color" content="#1E2328">
+    <!-- Browser tab icons: the SVG logo mark, with PNGs for browsers without SVG favicons.
+         Without these the browser asks for /favicon.ico and gets a 404 -->
+    <link rel="icon" type="image/svg+xml" href="{% static 'icons/favicon.svg' %}">
     <link rel="icon" type="image/png" sizes="32x32" href="{% static 'icons/favicon-32.png' %}">
     <link rel="icon" type="image/png" sizes="192x192" href="{% static 'icons/icon-192.png' %}">
     <link rel="apple-touch-icon" href="{% static 'icons/apple-touch-icon.png' %}">
@@ -32,7 +34,16 @@
     <!-- Navigation. Collapses into a menu button on small screens and shows login or logout -->
     <nav class="navbar navbar-expand-lg navbar-dark navbar-cycle">
         <div class="container-fluid">
-            <a class="navbar-brand" href="{% url 'index' %}">🚲 Cycle Safe</a>
+            {# Logo mark: a bike wheel on a rounded-square road sign (same drawing as icons/favicon.svg) #}
+            <a class="navbar-brand" href="{% url 'index' %}">
+                <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                    <rect x="1.5" y="1.5" width="29" height="29" rx="7" fill="#1E2328" stroke="#FFC72C" stroke-width="2.5"/>
+                    <circle cx="16" cy="16" r="9" fill="none" stroke="#FFC72C" stroke-width="2.2"/>
+                    <path d="M16 7v18M7 16h18M9.6 9.6l12.8 12.8M22.4 9.6 9.6 22.4" stroke="#FFC72C" stroke-width="1.2"/>
+                    <circle cx="16" cy="16" r="2.4" fill="#FFC72C"/>
+                </svg>
+                Cycle Safe
+            </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#main-nav" aria-controls="main-nav" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
             </button>
