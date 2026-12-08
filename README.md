@@ -30,8 +30,8 @@ Docker behind Nginx on an Azure virtual machine.
 | ![Installed app](docs/screenshots/installed_app.png) | <img src="docs/screenshots/mobile_icon.png" alt="Cycle Safe icon on an iPhone home screen" width="250"> |
 | **Phone view** | **API docs (Swagger)** |
 | <img src="docs/screenshots/mobile_view.png" alt="Phone view" width="250"> | ![Swagger API docs](docs/screenshots/swagger_api.png) |
-| **Spatial data in pgAdmin** | |
-| ![pgAdmin geometry viewer](docs/screenshots/pgadmin_geometry.png) | |
+| **Hazards table in pgAdmin** | |
+| ![The cycles_hazardreport table in pgAdmin](docs/screenshots/pgadmin_hazards.png) | |
 
 ## Features
 
